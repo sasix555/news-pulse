@@ -483,7 +483,7 @@ def telegram_deals(n,channel,bee=False):
             pid=post['id'];stamp=post['date']
             if not re.fullmatch(re.escape(channel)+r'/\d+',pid,re.I):continue
             ids.append(int(pid.rsplit('/',1)[1]))
-            if not stamp or not 0<=now-stamp<=168*3600:continue
+            if not stamp or not 0<=now-stamp:continue
             body=html.unescape(''.join(post['text'])).strip()
             body=re.sub(r'https?://\S+','',body).strip()
             body=re.sub(r'\n{2,}','\n',body)
@@ -508,8 +508,8 @@ def deals_source(n,u,q):
     if n=='Bee.Deals':
         try:
             rows,method=source(n,u,q)
-            valid=[x for x in rows if x.get('date') and DEAL_RE.search(x['title']+' '+x.get('summary','')) and 0<=time.time()-x['date']<=168*3600]
-            if valid:return valid,method
+            valid=[x for x in rows if x.get('date') and DEAL_RE.search(x['title']+' '+x.get('summary','')) and 0<=time.time()-x['date']]
+            if len(valid)>=4:return valid,method
         except Exception:pass
         return telegram_deals(n,'BeeDealsLive',True)
     return telegram_deals(n,{'KSP':'KSPcoil','I Need It':'ineeditil','AliBuy':'AliBuy4'}[n])
@@ -527,7 +527,7 @@ def category(n,u,q,cat):
     now=time.time()
     out=[]
     for x in rows:
-        if not x['date'] or not 0<=now-x['date']<=AGES[cat]*3600:continue
+        if not x['date'] or x['date']>now or (cat!='deals' and now-x['date']>AGES[cat]*3600):continue
         t=x['title']+' '+x.get('summary','')
         if re.search(r'תוכן ממומן|בשיתוף|תוכן שיווקי|פרסומת|sponsored',t,re.I):continue
         if cat=='economy' and not economy_relevant(x):continue
