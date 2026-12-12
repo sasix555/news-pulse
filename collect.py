@@ -271,6 +271,11 @@ def category(n,u,q,cat):
     return sorted(out,key=lambda x:x['date'],reverse=True)[:40 if cat!='news' else 6],method
 def fx(): return js('https://www.boi.org.il/PublicApi/GetExchangeRates')['exchangeRates']
 def prime(): return float(js('https://www.boi.org.il/PublicApi/GetInterest')['currentInterest'])+1.5
+def inflation():
+    page=clean(decode_page(fetch('https://www.boi.org.il/')))
+    m=re.search(r'אינפלציה\s*([−-]?\d+(?:[.,]\d+)?)\s*%\s*ב\s*[-־]?\s*12\s*החודשים\s*האחרונים',page)
+    if not m:raise ValueError('Bank of Israel annual inflation headline unavailable')
+    return {'value':float(m.group(1).replace('−','-').replace(',','.')),'date':None,'change':None}
 def index(symbol='%5ETA125.TA'):
     a=js('https://query1.finance.yahoo.com/v8/finance/chart/'+symbol+'?interval=1d&range=10d')['chart']['result'][0]
     v=[(t,x) for t,x in zip(a['timestamp'],a['indicators']['quote'][0]['close']) if x is not None]
@@ -338,7 +343,7 @@ def main():
     tasks={}
     for cat,ss in SOURCES.items():
         for n,d,q in ss:tasks[cat+'|'+n]=lambda n=n,d=d,q=q,cat=cat:category(n,d,q,cat)
-    tasks.update({'metrics|fx':fx,'metrics|prime':prime,'metrics|index':index,'audio|גל״צ':audio})
+    tasks.update({'metrics|fx':fx,'metrics|prime':prime,'metrics|index':index,'metrics|ta35':lambda:index('TA35.TA'),'metrics|inflation':inflation,'audio|גל״צ':audio})
     def run(pair):
         k,f=pair
         try:
