@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 def fetch(url):
-    with urlopen(Request(url,headers={'User-Agent':'NewsPulse/1.0 (personal RSS reader)','Accept':'*/*'}),timeout=12) as r: return r.read(5_000_000)
+    with urlopen(Request(url,headers={'User-Agent':'Mozilla/5.0 (compatible; NewsPulse/1.2)','Accept':'*/*','Accept-Language':'he-IL,he;q=0.9,en;q=0.5'}),timeout=12) as r: return r.read(5_000_000)
 def js(url): return json.loads(fetch(url))
 def clean(s): return html.unescape(re.sub('<[^>]+>',' ',s or '')).strip()
 def safe(s): return s if urlparse(s or '').scheme in ('https','http') else ''
@@ -96,8 +96,91 @@ def source(n,direct,q):
             except Exception:pass
     raise ValueError('No dated public feed or structured entries found')
 AGES={'news':12,'economy':24,'fintech':48,'tech':10,'deals':48,'cartoons':72}
+def flash_item(n,title,link,stamp):
+    return dict(title=title,source=n,feed=n,url=link,date=stamp,image='',audio='',summary='')
+def decode_page(b):
+    for enc in ('utf-8','windows-1255'):
+        try:return b.decode(enc)
+        except UnicodeDecodeError:pass
+    return b.decode('utf-8','replace')
+def rotter_flash(u):
+    # The requested news page has dated table rows linking to original publishers.
+    page=decode_page(fetch(u)); out=[]
+    now=datetime.now(ZoneInfo('Asia/Jerusalem'))
+    for row in re.findall(r'<tr\b[^>]*>(.*?)</tr>',page,re.I|re.S):
+        cells=re.findall(r'<td\b[^>]*>(.*?)</td>',row,re.I|re.S)
+        if len(cells)<3:continue
+        m=re.search(r'(\d{1,2}):(\d{2})\s+(\d{1,2})/(\d{1,2})',clean(cells[0]))
+        if not m:continue
+        h,minute,day,month=map(int,m.groups())
+        try:
+            d=now.replace(month=month,day=day,hour=h,minute=minute,second=0,microsecond=0)
+            if d>now+timedelta(days=1):d=d.replace(year=d.year-1)
+        except ValueError:continue
+        for href,body in re.findall(r'<a\b[^>]*href=["\']([^"\']+)["\'][^>]*>(.*?)</a>',cells[-1],re.I|re.S):
+            title=clean(body);link=safe(urljoin(u,html.unescape(href)))
+            if len(title)>10 and link:out.append(flash_item('רוטר',title,link,d.timestamp()))
+    if out:return out,'Rotter dated news table'
+    rows=feed('https://rotter.net/rss/rotternews.xml','רוטר')
+    if rows:return rows,'Rotter official RSS fallback'
+    raise ValueError('Rotter table and RSS unavailable')
+def kan_flash(u):
+    page=decode_page(fetch(u))
+    m=re.search(r'data-page-id\s*=\s*["\']([^"\']+)["\']',page)
+    if not m:raise ValueError('Kan newsflash page ID missing')
+    endpoint='https://www.kan.org.il/umbraco/surface/NewsFlashSurface/GetNews?'+urlencode({'timeZone':'Asia/Jerusalem','currentPageId':m.group(1)})
+    req=Request(endpoint,headers={'User-Agent':'Mozilla/5.0','Accept':'text/html,application/json,*/*','Referer':u,'X-Requested-With':'XMLHttpRequest'})
+    with urlopen(req,timeout=15) as r: body=decode_page(r.read(5_000_000))
+    try:
+        obj=json.loads(body)
+        if isinstance(obj,str):body=obj
+        elif isinstance(obj,dict):body=next((v for v in obj.values() if isinstance(v,str) and 'f-news__item' in v),body)
+    except ValueError:pass
+    now=datetime.now(ZoneInfo('Asia/Jerusalem'));out=[]
+    blocks=re.split(r'<[a-z][^>]*class=["\'][^"\']*\bf-news__item\b[^"\']*["\'][^>]*>',body,flags=re.I)
+    for block in blocks[1:]:
+        text=clean(block)
+        m=re.search(r'\b(\d{1,2}):(\d{2})\b',text)
+        if not m:continue
+        h,minute=map(int,m.groups())
+        try:d=now.replace(hour=h,minute=minute,second=0,microsecond=0)
+        except ValueError:continue
+        dm=re.search(r'(\d{1,2})[./](\d{1,2})(?:[./](\d{4}))?',text)
+        if dm:
+            try:d=d.replace(day=int(dm.group(1)),month=int(dm.group(2)),year=int(dm.group(3) or now.year))
+            except ValueError:continue
+        elif 'אתמול' in text or d>now:d-=timedelta(days=1)
+        titles=re.findall(r'<h[1-6]\b[^>]*>(.*?)</h[1-6]>',block,re.I|re.S)
+        if not titles:titles=re.findall(r'<(?:div|span|p)\b[^>]*class=["\'][^"\']*(?:headline|title)[^"\']*["\'][^>]*>(.*?)</(?:div|span|p)>',block,re.I|re.S)
+        title=next((clean(t) for t in titles if len(clean(t))>10),'')
+        if not title:continue
+        href=re.search(r'<a\b[^>]*href=["\']([^"\']+)["\']',block,re.I)
+        link=safe(urljoin(u,html.unescape(href.group(1)))) if href else u
+        out.append(flash_item('כאן 11',title,link or u,d.timestamp()))
+    if not out:raise ValueError('Kan endpoint returned no recognizable dated headlines')
+    return out,'Kan newsflash endpoint'
+def n12_flash(u):
+    # Only explicit chat data, never general news articles or unofficial channels.
+    page=decode_page(fetch(u));out=[]
+    for raw in re.findall(r'<script\b[^>]*type=["\']application/(?:ld\+)?json["\'][^>]*>(.*?)</script>',page,re.I|re.S):
+        try:obj=json.loads(raw)
+        except ValueError:continue
+        for item in walk(obj):
+            for k,v in item.items():
+                if not re.search(r'reporters.?chat|reporter.?updates|chat.?messages',k,re.I):continue
+                for msg in walk(v):
+                    title=msg.get('text') or msg.get('message') or msg.get('content')
+                    stamp=msg.get('datePublished') or msg.get('publishedAt') or msg.get('createdAt')
+                    if not isinstance(title,str) or not isinstance(stamp,str):continue
+                    ts=date(stamp)
+                    if ts and len(clean(title))>10:out.append(flash_item('N12',clean(title),u,ts))
+    if not out:raise ValueError('N12 reporters chat not exposed in public HTML; dynamic endpoint needed')
+    return out,'N12 explicit embedded chat data'
 def category(n,u,q,cat):
-    rows,method=source(n,u,q)
+    if cat=='news' and n=='רוטר':rows,method=rotter_flash(u)
+    elif cat=='news' and n=='כאן 11':rows,method=kan_flash(u)
+    elif cat=='news' and n=='N12':rows,method=n12_flash(u)
+    else:rows,method=source(n,u,q)
     now=time.time()
     out=[]
     for x in rows:
