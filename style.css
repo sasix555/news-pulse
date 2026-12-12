@@ -64,3 +64,16 @@ main section[data-panel="live"] .head{background:#e1e7ed;color:#344e60}.liveDot{
 .directLiveVideo{display:block;width:100%;flex:1;min-height:0;height:100%;object-fit:contain;background:#000}.editing .directLiveVideo{pointer-events:none}
 
 #live12Panel .liveBody,#live24Panel .liveBody{overflow:hidden;background:#000}#live12Panel .livePlayerFrame,#live24Panel .directLiveVideo{min-height:0;flex:1 1 0;width:100%;height:100%;object-fit:contain;border:0}
+
+/* News flashes: one vertical column per publisher, newest first. */
+#news{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;align-items:start;overflow:auto;min-height:0;flex:1}
+#news .ticker{display:flex;flex-direction:column;gap:5px;min-width:0;padding:8px 10px;border-bottom:0;border-inline-end:1px dashed #ccd5dd;align-items:stretch}
+#news .ticker:last-child{border-inline-end:0}
+#news .ticker>strong{display:block;padding:5px 0 8px;border-bottom:1px solid #d4dbe0;font-size:calc(var(--reading-size) + 2px);font-weight:700;text-align:center}
+#news .flashList{display:flex;flex-direction:column;gap:0;min-width:0}
+#news .flashList .flashRecord{padding:8px 4px;border-bottom:1px solid #e5e9ed;border-radius:0}
+#news .flashList .flashRecord:last-child{border-bottom:0}
+#news .flashList .flashRecord a{display:block;-webkit-line-clamp:unset;overflow:visible;white-space:normal;line-height:1.5}
+#news .flashRecord time{display:block;margin:0 0 3px;font-weight:400;font-size:calc(var(--reading-size) - 1px)}
+@container(max-width:700px){#news{grid-template-columns:repeat(2,minmax(0,1fr))}#news .ticker:nth-child(2n){border-inline-end:0}#news .ticker:nth-child(-n+2){border-bottom:1px solid #d4dbe0}}
+@container(max-width:360px){#news{grid-template-columns:minmax(0,1fr)}#news .ticker{border-inline-end:0;border-bottom:1px solid #d4dbe0}}
