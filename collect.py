@@ -37,7 +37,7 @@ SOURCES={
 'fintech':[('אנשים ומחשבים','https://www.pc.co.il/feed/',''),('כלכליסט','https://www.calcalist.co.il/calcalistech',''),('גלובס','https://www.globes.co.il/',''),('גיקטיים','https://www.geektime.co.il/feed/','')],
 'tech':[('TGspot','https://www.tgspot.co.il/feed/',''),('HWzone','https://hwzone.co.il/feed/',''),('TechCrunch','https://techcrunch.com/feed/',''),('The Verge','https://www.theverge.com/rss/index.xml','')],
 'deals':[('Bee.Deals','https://bee.deals/dashboard/newDeals',''),('KSP','https://t.me/s/KSPcoil',''),('I Need It','https://t.me/s/ineeditil',''),('AliBuy','https://t.me/s/AliBuy4','')],
-'cartoons':[('הארץ','https://www.haaretz.co.il/opinions/caricatures',''),('ישראל היום','https://www.israelhayom.co.il/caricatures','')]}
+'cartoons':[('הארץ','https://www.haaretz.co.il/opinions/caricatures',''),('ישראל היום','https://www.israelhayom.co.il/caricatures',''),('Work Chronicles','https://www.workchronicles.com/feed',''),('xkcd','https://xkcd.com/info.0.json','')]}
 
 class PublicPage(HTMLParser):
     def __init__(self):
@@ -535,7 +535,7 @@ def category(n,u,q,cat):
         if cat=='tech' and not tech_relevant(x):continue
         if cat=='fintech' and not fintech_relevant(x):continue
         if cat=='deals' and not DEAL_RE.search(t):continue
-        if cat=='cartoons' and (not x['image'] or not re.search(r'קריקטור|cartoon',x['title'],re.I)):continue
+        if cat=='cartoons' and not x.get('image'):continue
         out.append(x)
     return sorted(out,key=lambda x:x['date'],reverse=True)[:40 if cat!='news' else 20],method
 def fx(): return js('https://www.boi.org.il/PublicApi/GetExchangeRates')['exchangeRates']
@@ -583,9 +583,65 @@ class CartoonPage(HTMLParser):
             if 'קריקטור' in alt or 'cartoon' in alt.lower():
                 self.images.append((a.get('data-src') or a.get('src') or '',alt))
         if tag=='a' and a.get('href'): self.links.append(a['href'])
+def xkcd_cartoon():
+    x=js('https://xkcd.com/info.0.json')
+    stamp=datetime(int(x['year']),int(x['month']),int(x['day']),tzinfo=timezone.utc).timestamp()
+    row=flash_item('xkcd',x['title'],'https://xkcd.com/'+str(int(x['num']))+'/',stamp)
+    row['image']=safe(x['img'])
+    if not row['image']:raise ValueError('xkcd image missing')
+    return [row],'xkcd official JSON API'
+class ComicImages(HTMLParser):
+    def __init__(self):
+        super().__init__();self.images=[]
+    def handle_starttag(self,tag,attrs):
+        if tag!='img':return
+        a=dict(attrs);src=a.get('data-src') or a.get('src') or ''
+        if src and not re.search(r'avatar|logo|icon|pixel|badge|subscribe',src,re.I):
+            self.images.append(src)
+def work_chronicles():
+    endpoint='https://www.workchronicles.com/feed'
+    root=ET.fromstring(fetch(endpoint));rows=[]
+    for e in root.iter():
+        if e.tag.split('}')[-1]!='item':continue
+        def get(k):return next((x.text or '' for x in e if x.tag.split('}')[-1]==k),'')
+        title=clean(get('title'));link=get('link');stamp=date(get('pubDate'))
+        if not re.search(r'\bcomic\b',title,re.I) or not stamp or not same_site(link,endpoint):continue
+        p=ComicImages();p.feed(get('encoded') or get('description'))
+        im=next((safe(urljoin(link,x)) for x in p.images if safe(urljoin(link,x))), '')
+        if not im:
+            try:
+                page=CartoonPage();page.feed(decode_page(fetch(link)));im=safe(page.meta.get('og:image',''))
+            except Exception:pass
+        if im:
+            row=flash_item('Work Chronicles',title,link,stamp);row['image']=im;rows.append(row)
+    if not rows:raise ValueError('Work Chronicles: no dated public comic image in RSS')
+    return [max(rows,key=lambda x:x['date'])],'Work Chronicles public comic RSS'
+def israel_hayom_cartoon_fallback(direct):
+    # Dedicated gallery may be rendered client-side. Discover dated cartoon
+    # articles from publisher-owned public feeds and the opinion section.
+    rows=[]
+    for endpoint in ('https://www.israelhayom.co.il/rss.xml','https://www.israelhayom.co.il/opinions'):
+        try:
+            found,_=source('ישראל היום',endpoint,'')
+            for x in found:
+                if not re.search(r'קריקטור',x.get('title',''),re.I) or not x.get('date'):continue
+                if not x.get('image'):
+                    p=CartoonPage();p.feed(decode_page(fetch(x['url'])))
+                    x['image']=safe(p.images[0][0] if p.images else p.meta.get('og:image',''))
+                if x.get('image'):rows.append(x)
+        except Exception:pass
+    if not rows:raise ValueError('Israel Hayom: dated cartoon image unavailable in public gallery and fallback')
+    return [max(rows,key=lambda x:x['date'])],'Israel Hayom publisher cartoon article fallback'
+
 def cartoons(n,direct,q):
+    if n=='xkcd':return xkcd_cartoon()
+    if n=='Work Chronicles':return work_chronicles()
     # Only the publisher's dedicated cartoon section and explicitly identified cartoons.
-    raw=decode_page(fetch(direct));p=CartoonPage();p.feed(raw)
+    try:raw=decode_page(fetch(direct))
+    except Exception:
+        if n=='ישראל היום':return israel_hayom_cartoon_fallback(direct)
+        raise
+    p=CartoonPage();p.feed(raw)
     rows=[];now=time.time()
     def add(title,link,stamp,im):
         if not stamp or stamp>now or not im:return
@@ -619,6 +675,7 @@ def cartoons(n,direct,q):
             add(x['title'],x['url'],x['date'],x.get('image'))
     except Exception:pass
     # A dynamic empty gallery is not evidence of a current image.
+    if not rows and n=='ישראל היום':return israel_hayom_cartoon_fallback(direct)
     if not rows:raise ValueError('No dated cartoon image exposed by dedicated publisher page; dynamic endpoint may be required')
     return [max(rows,key=lambda x:x['date'])],'latest dated image from dedicated cartoon section'
 
