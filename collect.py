@@ -298,6 +298,21 @@ def linked_articles(n,u,cartoon=False):
     with ThreadPoolExecutor(max_workers=4) as pool:rows=[x for x in pool.map(one,links[:30]) if x]
     if not rows:raise ValueError('No dated public article metadata from '+u)
     return rows
+# Keep economy focused on banking, finance and material economic developments.
+ECONOMY_TITLE=re.compile(r'בנק(?:ים|אות|אי|אית| ישראל| הפועלים| לאומי| דיסקונט| מזרחי| ירושלים)?|אשראי|משכנת|פיקדו(?:ן|נות)|ריבית|אינפלציה|מדד המחירים|יוקר המחיה|שוק ההון|בורס[הת]|וול סטריט|נאסד[״"׳\']?ק|דאו ג׳ונס|מני(?:ה|ות)|אג[״"׳\']?ח|איגרות חוב|תשוא[הת]|קרן (?:נאמנות|סל|השקעות|גידור)|קרנות (?:נאמנות|סל|השקעה|גידור|השתלמות)|קופות? גמל|פנסי[הת]|פינטק|סליקה|כרטיסי אשראי|ישראכרט|מימון|הלווא|מט[״"׳\']?ח|שער (?:הדולר|האירו|החליפין)|הדולר|השקל|האירו|תקציב|גירעון|מיסוי|מס הכנסה|מע[״"׳\']?מ|מכס(?:ים)?|תוצר|צמיחה כלכלית|מיתון|כלכל[הת]|מקרו|מאקרו|שוק העבודה|אבטלה|שכר מינימום|הנפק[הת]|דוחות כספיים|רווח נקי|רווחיות|רווחי |הכנסות החברה|מיזוג|רכישת חברה|חדלות פירעון|פשיטת רגל|מחירי (?:דיור|דירות|הנפט|הגז|החשמל|המזון)|שוק הדיור|נדל[״"׳\']?ן|ביטוח|הפרטה|רגולציה פיננסית|רשות ניירות ערך|מוסדיים|השקע(?:ה|ות)|תחרות במשק|פריון|הוצאות הממשלה|הוצאות המדינה|יצוא|ייצוא|יבוא|ייבוא|סחר (?:עולמי|בינלאומי)|מחיר הנפט|משק האנרגיה',re.I)
+ECONOMY_CORE=re.compile(r'בנק(?:ים|אות|אי|אית| ישראל)?|אשראי|משכנת|פיקדו(?:ן|נות)|ריבית|אינפלציה|מדד המחירים|שוק ההון|בורס[הת]|וול סטריט|נאסד[״"׳\']?ק|מני(?:ה|ות)|אג[״"׳\']?ח|איגרות חוב|תשוא[הת]|קופות? גמל|פנסי[הת]|הלווא|הנפק[הת]|דוחות כספיים|גירעון|תוצר|מיתון|רווח נקי|מיסוי|שוק העבודה|אבטלה|שער החליפין|רשות ניירות ערך|תקציב המדינה|יוקר המחיה|פינטק|סליקה|ישראכרט',re.I)
+ECONOMY_SECTION=re.compile(r'/(?:markets?|capitalmarket|capital_market|capital-market|wallstreet|banking|banks|finance|economy|economics|money|financial|stocks|stockmarket|macro|pension|investments?|insurance|capital|realestate|real_estate|real-estate|consumerism)(?:/|[?])',re.I)
+ECONOMY_NOISE=re.compile(r'/(?:sports?|health|culture|celebs|entertainment|food|recipes|travel|fashion|lifestyle|opinion|magazine)(?:/|[?])',re.I)
+def economy_relevant(x):
+    title=x.get('title','')
+    summary=x.get('summary','')
+    link=x.get('url','')
+    if ECONOMY_NOISE.search(link) and not ECONOMY_CORE.search(title):return False
+    if ECONOMY_TITLE.search(title):return True
+    if ECONOMY_SECTION.search(link) and ECONOMY_CORE.search(summary):return True
+    # A generic article mentioning money once is not enough.
+    return len(set(m.group(0) for m in ECONOMY_CORE.finditer(summary)))>=2
+
 def category(n,u,q,cat):
     if cat=='news' and n=='רוטר':rows,method=rotter_flash(u)
     elif cat=='news' and n=='כאן 11':rows,method=kan_flash(u)
@@ -310,6 +325,7 @@ def category(n,u,q,cat):
         if not x['date'] or not 0<=now-x['date']<=AGES[cat]*3600:continue
         t=x['title']+' '+x.get('summary','')
         if re.search(r'תוכן ממומן|בשיתוף|תוכן שיווקי|פרסומת|sponsored',t,re.I):continue
+        if cat=='economy' and not economy_relevant(x):continue
         if cat=='fintech' and not re.search(r'בנק|אשראי|פינטק|סליקה|תשלומ|ישראכרט|PayBox|ארנק דיגיטלי|כאל|רגולציה פיננסית|ביטוח|מועדון לקוחות',t,re.I):continue
         if cat=='deals' and not re.search(r'מבצע|הנח[הת]|הטב[הת]|קופון|מחיר מיוחד|% הנחה',t):continue
         if cat=='cartoons' and (not x['image'] or not re.search(r'קריקטור|cartoon',x['title'],re.I)):continue
