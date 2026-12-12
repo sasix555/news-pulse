@@ -36,7 +36,7 @@ SOURCES={
 'economy':[('כלכליסט','https://www.calcalist.co.il/',''),('דה מרקר','https://www.themarker.com/',''),('גלובס','https://www.globes.co.il/',''),('ביזפורטל','https://www.bizportal.co.il/','')],
 'fintech':[('אנשים ומחשבים','https://www.pc.co.il/feed/',''),('כלכליסט','https://www.calcalist.co.il/calcalistech',''),('גלובס','https://www.globes.co.il/',''),('גיקטיים','https://www.geektime.co.il/feed/','')],
 'tech':[('TGspot','https://www.tgspot.co.il/feed/',''),('HWzone','https://hwzone.co.il/feed/',''),('TechCrunch','https://techcrunch.com/feed/',''),('The Verge','https://www.theverge.com/rss/index.xml','')],
-'deals':[(n,u,'') for n,u in [('חבר','https://www.hvr.co.il/'),('HOT','https://www.hot.co.il/'),('ביחד בשבילך','https://www.histadrut.org.il/'),('פיס פלוס','https://www.pais.co.il/'),('אשמורת','https://www.ashmoret-itu.co.il/'),('הייטקזון','https://www.htzone.co.il/'),('בהצדעה','https://www.behatsdaa.org.il/'),('ישראכרט','https://www.isracard.co.il/'),('MAX','https://www.max.co.il/'),('כאל','https://www.cal-online.co.il/'),('פואנטה','https://www.poenta.co.il/feed/'),('ynet','https://www.ynet.co.il/'),('וואלה','https://www.walla.co.il/'),('ICE','https://www.ice.co.il/'),('KSP','https://ksp.co.il/'),('זאפ','https://www.zap.co.il/')]],
+'deals':[('Bee.Deals','https://bee.deals/dashboard/newDeals',''),('KSP','https://t.me/s/KSPcoil',''),('I Need It','https://t.me/s/ineeditil',''),('AliBuy','https://t.me/s/AliBuy4','')],
 'cartoons':[(n,u,'') for n,u in [('ישראל היום','https://www.israelhayom.co.il/caricatures'),('הארץ','https://www.haaretz.co.il/'),('מעריב','https://www.maariv.co.il/'),('מקור ראשון','https://www.makorrishon.co.il/'),('כלכליסט','https://www.calcalist.co.il/'),('גלובס','https://www.globes.co.il/')]]}
 class PublicPage(HTMLParser):
     def __init__(self):
@@ -446,10 +446,79 @@ def tech_source(n,u,q):
     try:return source(n,'https://'+urlparse(u).netloc+'/',q)
     except Exception as e:raise ValueError('Tech source: '+'; '.join(errors+[str(e)]))
 
+class DealPosts(HTMLParser):
+    def __init__(self,channel):
+        super().__init__();self.channel=channel.lower();self.posts=[];self.post=None;self.stack=[]
+    def handle_starttag(self,tag,attrs):
+        a=dict(attrs);cls=a.get('class','').split()
+        if 'tgme_widget_message' in cls:
+            if self.post:self.posts.append(self.post)
+            pid=a.get('data-post','')
+            self.post={'id':pid,'date':None,'text':[],'title':[],'links':[]};self.stack=[]
+        if not self.post:return
+        if tag=='time' and a.get('datetime'):self.post['date']=date(a['datetime'])
+        if tag=='a' and a.get('href'):self.post['links'].append(a['href'])
+        if tag=='br':
+            if any(k=='text' for _,k in self.stack):self.post['text'].append('\n')
+            return
+        if tag in ('img','input','meta','link','hr','source','wbr'):return
+        kind='text' if 'tgme_widget_message_text' in cls else 'title' if 'link_preview_title' in cls else None
+        self.stack.append((tag,kind))
+    def handle_endtag(self,tag):
+        for i in range(len(self.stack)-1,-1,-1):
+            if self.stack[i][0]==tag:self.stack=self.stack[:i];break
+    def handle_data(self,d):
+        if self.post:
+            kind=next((k for _,k in reversed(self.stack) if k),None)
+            if kind:self.post[kind].append(d)
+DEAL_RE=re.compile(r'מבצע|הנח[הת]|הטב[הת]|קופון|מחיר|דיל|סייל|משלוח חינם|כפל|₪|ש[״"׳\']?ח|[$€£]\s*\d|\d\s*[%$€£]|coupon|discount|deal|sale',re.I)
+def telegram_deals(n,channel,bee=False):
+    endpoint='https://t.me/s/'+channel;rows={};before=None;now=time.time()
+    for _ in range(4):
+        raw=decode_page(fetch(endpoint+('?before='+str(before) if before else '')))
+        p=DealPosts(channel);p.feed(raw)
+        if p.post:p.posts.append(p.post)
+        ids=[]
+        for post in p.posts:
+            pid=post['id'];stamp=post['date']
+            if not re.fullmatch(re.escape(channel)+r'/\d+',pid,re.I):continue
+            ids.append(int(pid.rsplit('/',1)[1]))
+            if not stamp or not 0<=now-stamp<=168*3600:continue
+            body=html.unescape(''.join(post['text'])).strip()
+            body=re.sub(r'https?://\S+','',body).strip()
+            body=re.sub(r'\n{2,}','\n',body)
+            if not body or not DEAL_RE.search(body):continue
+            lines=[x.strip() for x in body.splitlines() if x.strip()]
+            title=lines[0][:180]
+            if len(title)<12 and len(lines)>1:title=(title+' '+lines[1])[:180]
+            link='https://t.me/'+pid
+            if bee:
+                direct=next((x for x in post['links'] if same_site(x,'https://bee.deals/') and urlparse(x).path not in ('','/')),None)
+                if not direct:continue
+                link=direct
+            row=flash_item(n,title,link,stamp)
+            row['summary']=body[:500]
+            row['date_kind']='telegram'
+            rows[link]=row
+        if not ids or len(rows)>=40 or min(ids)==before:break
+        before=min(ids)
+    if not rows:raise ValueError('No recent public deal posts found: '+channel)
+    return sorted(rows.values(),key=lambda x:x['date'],reverse=True),'public publisher Telegram posts'
+def deals_source(n,u,q):
+    if n=='Bee.Deals':
+        try:
+            rows,method=source(n,u,q)
+            valid=[x for x in rows if x.get('date') and DEAL_RE.search(x['title']+' '+x.get('summary','')) and 0<=time.time()-x['date']<=168*3600]
+            if valid:return valid,method
+        except Exception:pass
+        return telegram_deals(n,'BeeDealsLive',True)
+    return telegram_deals(n,{'KSP':'KSPcoil','I Need It':'ineeditil','AliBuy':'AliBuy4'}[n])
+
 def category(n,u,q,cat):
     if cat=='news' and n=='רוטר':rows,method=rotter_flash(u)
     elif cat=='news' and n=='כאן 11':rows,method=kan_flash(u)
     elif cat=='news' and n=='N12':rows,method=n12_daily(u)
+    elif cat=='deals':rows,method=deals_source(n,u,q)
     elif cat=='tech':rows,method=tech_source(n,u,q)
     elif cat=='fintech':rows,method=fintech_source(n,u,q)
     elif n=='ביזפורטל' and cat=='economy':rows,method=bizportal_source()
@@ -464,7 +533,7 @@ def category(n,u,q,cat):
         if cat=='economy' and not economy_relevant(x):continue
         if cat=='tech' and not tech_relevant(x):continue
         if cat=='fintech' and not fintech_relevant(x):continue
-        if cat=='deals' and not re.search(r'מבצע|הנח[הת]|הטב[הת]|קופון|מחיר מיוחד|% הנחה',t):continue
+        if cat=='deals' and not DEAL_RE.search(t):continue
         if cat=='cartoons' and (not x['image'] or not re.search(r'קריקטור|cartoon',x['title'],re.I)):continue
         out.append(x)
     return sorted(out,key=lambda x:x['date'],reverse=True)[:40 if cat!='news' else 20],method
