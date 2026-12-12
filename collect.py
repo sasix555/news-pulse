@@ -136,16 +136,16 @@ def rotter_flash(u):
     raise ValueError('Rotter table and RSS unavailable')
 class KanDirectParser(HTMLParser):
     def __init__(self):
-        super().__init__(); self.rows=[]; self.href=None; self.buf=[]; self.context=''
+        super().__init__(); self.rows=[]; self.href=None; self.buf=[]; self.context=''; self.anchor_context=''
     def handle_starttag(self,tag,attrs):
         if tag=='a':
-            self.href=dict(attrs).get('href','');self.buf=[]
+            self.href=dict(attrs).get('href','');self.buf=[];self.anchor_context=self.context
     def handle_data(self,d):
         if self.href is not None:self.buf.append(d)
         else:self.context=(self.context+' '+d)[-1000:]
     def handle_endtag(self,tag):
         if tag=='a' and self.href is not None:
-            self.rows.append((self.href,' '.join(' '.join(self.buf).split()),self.context))
+            self.rows.append((self.href,' '.join(' '.join(self.buf).split()),self.anchor_context))
             self.href=None;self.buf=[]
 def kan_direct(u):
     endpoint='https://www.kan.org.il/umbraco/surface/WhatsHappeningSurface/GetNews'
@@ -154,9 +154,9 @@ def kan_direct(u):
     p=KanDirectParser();p.feed(body)
     now=datetime.now(ZoneInfo('Asia/Jerusalem'));out=[]
     for href,text,context in p.rows:
-        m=re.match(r'^\s*(\d{1,2}):(\d{2})\s*(.+)$',text)
+        m=re.search(r'(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)',text)
         if not m:continue
-        h,minute=int(m.group(1)),int(m.group(2));title=m.group(3).strip()
+        h,minute=int(m.group(1)),int(m.group(2));title=(text[:m.start()]+' '+text[m.end():]).strip(' ·|-')
         if len(title)<10 or title.startswith('שידור ישיר'):continue
         try:d=now.replace(hour=h,minute=minute,second=0,microsecond=0)
         except ValueError:continue
@@ -172,14 +172,31 @@ def kan_direct(u):
     if not out:raise ValueError('Kan direct endpoint: no dated headline links')
     return out,'Kan official WhatsHappening endpoint'
 def kan_flash(u):
-    try:
-        rows,method=kan_direct(u)
-        if any(0<=time.time()-x['date']<=43200 for x in rows):return rows,method
-    except Exception as e:
-        direct_error=str(e)
-    else:direct_error='No items within 12 hours'
-    try:return kan_flash_legacy(u)
-    except Exception as e:raise ValueError('Kan direct: '+direct_error+'; legacy: '+str(e))
+    errors=[]; now=time.time()
+    for fn in (kan_direct,kan_flash_legacy,kan_page_flashes):
+        try:
+            rows,method=fn(u)
+            recent=[x for x in rows if x.get('date') and 0<=now-x['date']<=43200]
+            if recent:return recent,method
+            errors.append(method+': no items within 12 hours')
+        except Exception as e:errors.append(str(e))
+    raise ValueError('Kan: '+'; '.join(errors))
+def kan_page_flashes(u):
+    # Parse dated flash links on the official page itself, not general news.
+    page=decode_page(fetch(u));p=KanDirectParser();p.feed(page)
+    now=datetime.now(ZoneInfo('Asia/Jerusalem'));out=[]
+    for href,text,context in p.rows:
+        link=urljoin(u,href)
+        if not same_site(link,u) or not re.search(r'/liveid-|/newsflash/',link,re.I) or link.rstrip('/')==u.rstrip('/'):continue
+        m=re.search(r'(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)',text)
+        if not m:continue
+        title=(text[:m.start()]+' '+text[m.end():]).strip(' ·|-')
+        if len(title)<10:continue
+        stamp=now.replace(hour=int(m[1]),minute=int(m[2]),second=0,microsecond=0)
+        if stamp>now:stamp-=timedelta(days=1)
+        out.append(flash_item('כאן 11',title,link,stamp.timestamp()))
+    if not out:raise ValueError('Kan public flash page: no timestamped links')
+    return out,'Kan public newsflash page'
 def kan_flash_legacy(u):
     page=decode_page(fetch(u))
     m=re.search(r'data-page-id\s*=\s*["\']([^"\']+)["\']',page)
