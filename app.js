@@ -21,7 +21,7 @@ function fintechRelevant(x){const re=/פינטק|fintech|בנקאות דיגיט
 function techRelevant(x){return /בינה מלאכותית|מודל שפה|סייבר|טכנולוגי|מחשב|מעבד|שבב|סמארטפון|אפליקצי|מערכת הפעלה|תוכנה|חומרה|מיקרוסופט|גוגל|אפל|אנבידיה|אינטל|רובוט|אוטומציה|ענן|שרתים|AI\b|artificial intelligence|machine learning|LLM\b|generative|chatbot|OpenAI|Anthropic|ChatGPT|Claude|Gemini|Copilot|Nvidia|AMD\b|Intel\b|Apple\b|Google\b|Microsoft\b|Android|iOS\b|macOS|Windows|software|hardware|chip|processor|smartphone|laptop|robot|cybersecurity|app\b|browser|cloud|data cent[er]+|automation|open source|tech(?:nology)?\b/i.test((x.title||'')+' '+(x.summary||''))}
 function articleKey(x){try{const u=new URL(x.url);return u.hostname.replace(/^www\./,'')+u.pathname.replace(/\/$/,'')}catch{return x.url}}
 function techItems(a){const used=new Set(sectionItems('fintech').map(articleKey));return selectEconomy(a.filter(x=>techRelevant(x)&&!used.has(articleKey(x))),sectionCount('tech'),techSources)}
-function sectionItems(id){if(id==='cartoons')return cartoonSources.flatMap(name=>entries('cartoons',[name]).filter(x=>x.image).slice(0,1));const a=entries(id,columnSources(id)||undefined).filter(x=>id!=='cartoons'||x.image);return id==='economy'?selectEconomy(a.filter(economyRelevant),sectionCount(id)):id==='fintech'?selectEconomy(a.filter(fintechRelevant),sectionCount(id),fintechSources):id==='tech'?techItems(a):id==='deals'?dealsSources.flatMap(name=>entries('deals',[name]).slice(0,4)):a.slice(0,sectionCount(id))}
+function sectionItems(id){if(id==='cartoons')return cartoonSources.flatMap(name=>entries('cartoons',[name]).filter(x=>x.image).slice(0,1));const a=entries(id,columnSources(id)||undefined).filter(x=>id!=='cartoons'||x.image);return id==='economy'?selectEconomy(a.filter(economyRelevant),sectionCount(id)):id==='fintech'?selectEconomy(a.filter(x=>x.feed==='גיקטיים'||fintechRelevant(x)),sectionCount(id),fintechSources):id==='tech'?techItems(a):id==='deals'?dealsSources.flatMap(name=>entries('deals',[name]).slice(0,4)):a.slice(0,sectionCount(id))}
 
 function sectionFontSettings(){return '<div class="areaFontSettings">'+[['news','מבזקי חדשות'],...sections,['live12','חדשות 12 · שידור חי'],['live24','i24NEWS · שידור חי'],['live11','כאן 11 · שידור חי'],['live13','רשת 13 · שידור חי']].map(([id,name])=>'<label>'+esc(name)+' <select data-area-font="'+id+'">'+Array.from({length:17},(_,i)=>i+10).map(n=>'<option value="'+n+'" '+(n===areaFont(id)?'selected':'')+'>'+n+' px</option>').join('')+'</select></label>').join('')+'</div>'}
 function panelFontControls(id){return '<div class="panelFontControls"><button data-panel-font="'+id+'" data-step="-1" aria-label="הקטנת פונט">−</button><span>'+areaFont(id)+'px</span><button data-panel-font="'+id+'" data-step="1" aria-label="הגדלת פונט">+</button></div>'}
@@ -153,13 +153,11 @@ function openRecord(anchor){
     $('recordTitle').textContent=title;
     $('recordSource').textContent=[x.source,x.date?fmt(x.date):''].filter(Boolean).join(' · ');
     $('recordOriginal').href=href;
-    $('recordSummary').textContent=x.summary||x.subtitle||'';
-    $('recordSummary').hidden=!$('recordSummary').textContent;
     body.replaceChildren();
     const frame=document.createElement('iframe');
     frame.title=title;frame.referrerPolicy='strict-origin-when-cross-origin';
-    frame.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms');
-    frame.src=href;
+    frame.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox');
+    frame.src=$('recordOriginal').href;
     body.append(frame);
     if(!d.open)d.showModal();
 }
