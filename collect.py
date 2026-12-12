@@ -260,7 +260,7 @@ def main():
     tasks={}
     for cat,ss in SOURCES.items():
         for n,d,q in ss:tasks[cat+'|'+n]=lambda n=n,d=d,q=q,cat=cat:category(n,d,q,cat)
-    tasks.update({'metrics|fx':fx,'metrics|prime':prime,'metrics|index':index,'metrics|banks':lambda:index('%5ETA-BANKS5.TA'),'audio|גל״צ':audio})
+    tasks.update({'metrics|fx':fx,'metrics|prime':prime,'metrics|index':index,'audio|גל״צ':audio})
     def run(pair):
         k,f=pair
         try: return k,dict(value=f(),ok=True,updated=time.time())
