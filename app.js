@@ -72,26 +72,35 @@ async function refreshAudio(){try{let endpoint=settings.backend?settings.backend
 async function playLatest(){let old=$('bulletinPlayer');if(old&&!old.paused){old.pause();return}await refreshAudio();let player=$('bulletinPlayer');if(player){$('audioError').textContent='';player.play().catch(()=>{$('audioError').textContent='לא ניתן לנגן את ההקלטה כרגע'})}}
 setInterval(()=>{if(settings.auto&&!document.hidden&&!editing)refreshAudio()},60000);
 render();tickClock();setInterval(tickClock,1000);update();setInterval(()=>{if(settings.auto&&!document.hidden&&!editing)update()},120000);
-/* Direct i24 stream supplied by the user. Keep playback independent of news refresh. */
-const i24Stream='https://i24newshebrew-cdn.encoders.immergo.tv/2/streamPlaylist.m3u8';
-let i24Hls=null,i24RetryTimer=null,i24Attempts=0;
-function connectI24(){
+
+/* Direct i24 playback with explicit startup diagnostics. */
+const i24Sources=['https://i24newshebrew-cdn.encoders.immergo.tv/2/streamPlaylist.m3u8','https://i24newshebrew-cdn.encoders.immergo.tv/master.m3u8'];
+let i24Hls=null,i24Timer=null,i24Generation=0;
+function connectI24(index=0){
  const v=$('i24Player'),status=$('i24Status');if(!v||!status)return;
- clearTimeout(i24RetryTimer);if(i24Hls){i24Hls.destroy();i24Hls=null}
- v.pause();v.removeAttribute('src');v.load();status.textContent='מתחבר לשידור החי…';
- const play=()=>v.play().catch(()=>{status.textContent='לחץ על הפעלה לצפייה'});
- if(v.canPlayType('application/vnd.apple.mpegurl')){v.src=i24Stream;play()}
- else if(window.Hls&&window.Hls.isSupported()){
- const h=new window.Hls({liveSyncDurationCount:3,enableWorker:true});i24Hls=h;
- h.on(window.Hls.Events.MEDIA_ATTACHED,()=>h.loadSource(i24Stream));
- h.on(window.Hls.Events.MANIFEST_PARSED,play);
- h.on(window.Hls.Events.ERROR,(_,e)=>{if(!e.fatal||i24Hls!==h)return;status.textContent='השידור אינו זמין כרגע';h.destroy();i24Hls=null;if(i24Attempts++<3)i24RetryTimer=setTimeout(connectI24,5000*i24Attempts)});
+ const generation=++i24Generation;clearTimeout(i24Timer);
+ if(i24Hls){i24Hls.destroy();i24Hls=null}
+ v.onerror=null;v.onplaying=null;v.pause();v.removeAttribute('src');v.load();
+ const current=()=>generation===i24Generation;
+ let failed=false;
+ const fail=reason=>{if(!current()||failed)return;failed=true;clearTimeout(i24Timer);
+ if(i24Hls){i24Hls.destroy();i24Hls=null}
+ if(index+1<i24Sources.length){status.textContent='מנסה מקור חלופי: '+reason;i24Timer=setTimeout(()=>{if(current())connectI24(index+1)},1000)}
+ else status.textContent='לא ניתן לנגן: '+reason+' · נסה חיבור מחדש או צפייה באתר הערוץ';};
+ status.textContent='מתחבר למקור '+(index+1)+' מתוך '+i24Sources.length;
+ v.onplaying=()=>{if(current()&&!failed){clearTimeout(i24Timer);status.textContent='שידור חי'}};
+ v.onerror=()=>{if(current()&&!failed&&!i24Hls)fail('שגיאת וידאו '+(v.error?.code||''))};
+ const play=()=>{if(!current()||failed)return;v.play().catch(e=>{if(current()&&!failed&&e.name==='NotAllowedError'){clearTimeout(i24Timer);status.textContent='לחץ על הפעלה בנגן'}})};
+ i24Timer=setTimeout(()=>fail('לא התקבל וידאו תוך 20 שניות'),20000);
+ try{
+ if(window.Hls&&window.Hls.isSupported()){
+ const h=new window.Hls({enableWorker:false,lowLatencyMode:false,liveSyncDurationCount:3});i24Hls=h;
+ h.on(window.Hls.Events.MEDIA_ATTACHED,()=>{if(current()&&!failed)h.loadSource(i24Sources[index])});
+ h.on(window.Hls.Events.MANIFEST_PARSED,()=>{if(current()&&!failed){status.textContent='מקור נטען, ממתין לווידאו';play()}});
+ h.on(window.Hls.Events.ERROR,(_,e)=>{if(current()&&e.fatal)fail((e.details||e.type||'HLS')+(e.response?.code?' HTTP '+e.response.code:''))});
  h.attachMedia(v);
- }else status.textContent='הדפדפן אינו תומך בנגן HLS או שהספרייה לא נטענה';
+ }else if(v.canPlayType('application/vnd.apple.mpegurl')){v.src=i24Sources[index];play()}
+ else fail('ספריית HLS לא נטענה או שהדפדפן אינו תומך');
+ }catch(e){fail(e.message||'שגיאת אתחול')}
 }
-if($('i24Player')){
- $('i24Player').addEventListener('playing',()=>{i24Attempts=0;$('i24Status').textContent='שידור חי'});
- $('i24Player').addEventListener('error',()=>{$('i24Status').textContent='לא ניתן לנגן את השידור כרגע'});
- $('i24Retry').onclick=()=>{i24Attempts=0;connectI24()};
- connectI24();
-}
+if($('i24Player')){$('i24Retry').onclick=()=>connectI24();connectI24()}
