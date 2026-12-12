@@ -314,7 +314,7 @@ def category(n,u,q,cat):
         if cat=='deals' and not re.search(r'מבצע|הנח[הת]|הטב[הת]|קופון|מחיר מיוחד|% הנחה',t):continue
         if cat=='cartoons' and (not x['image'] or not re.search(r'קריקטור|cartoon',x['title'],re.I)):continue
         out.append(x)
-    return sorted(out,key=lambda x:x['date'],reverse=True)[:40 if cat!='news' else 6],method
+    return sorted(out,key=lambda x:x['date'],reverse=True)[:40 if cat!='news' else 20],method
 def fx(): return js('https://www.boi.org.il/PublicApi/GetExchangeRates')['exchangeRates']
 def prime(): return float(js('https://www.boi.org.il/PublicApi/GetInterest')['currentInterest'])+1.5
 def inflation():
