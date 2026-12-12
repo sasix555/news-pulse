@@ -103,4 +103,4 @@ function connectI24(index=0){
  else fail('ספריית HLS לא נטענה או שהדפדפן אינו תומך');
  }catch(e){fail(e.message||'שגיאת אתחול')}
 }
-if($('i24Player')){$('i24Retry').onclick=()=>connectI24();connectI24()}
+if($('i24Player')){connectI24()}
