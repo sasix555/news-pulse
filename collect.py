@@ -35,7 +35,7 @@ SOURCES={
 'news':[('ynet','https://www.ynet.co.il/Integration/StoryRss1854.xml',''),('כאן 11','https://www.kan.org.il/newsflash/',''),('רוטר','https://rotter.net/news/news.php',''),('N12','https://www.mako.co.il/news-dailynews','')],
 'economy':[('כלכליסט','https://www.calcalist.co.il/',''),('דה מרקר','https://www.themarker.com/',''),('גלובס','https://www.globes.co.il/',''),('ביזפורטל','https://www.bizportal.co.il/','')],
 'fintech':[('אנשים ומחשבים','https://www.pc.co.il/feed/',''),('כלכליסט','https://www.calcalist.co.il/calcalistech',''),('גלובס','https://www.globes.co.il/',''),('גיקטיים','https://www.geektime.co.il/feed/','')],
-'tech':[(n,u,'') for n,u in [('גיקטיים','https://www.geektime.co.il/feed/'),('TGspot','https://www.tgspot.co.il/feed/'),('TechCrunch','https://techcrunch.com/feed/'),('The Verge','https://www.theverge.com/rss/index.xml'),('OpenAI','https://openai.com/news/rss.xml'),('Anthropic','https://www.anthropic.com/news'),('Google AI','https://blog.google/technology/ai/rss/'),('Microsoft','https://blogs.microsoft.com/feed/'),('Apple','https://www.apple.com/newsroom/rss-feed.rss')]],
+'tech':[('TGspot','https://www.tgspot.co.il/feed/',''),('HWzone','https://hwzone.co.il/feed/',''),('TechCrunch','https://techcrunch.com/feed/',''),('The Verge','https://www.theverge.com/rss/index.xml','')],
 'deals':[(n,u,'') for n,u in [('חבר','https://www.hvr.co.il/'),('HOT','https://www.hot.co.il/'),('ביחד בשבילך','https://www.histadrut.org.il/'),('פיס פלוס','https://www.pais.co.il/'),('אשמורת','https://www.ashmoret-itu.co.il/'),('הייטקזון','https://www.htzone.co.il/'),('בהצדעה','https://www.behatsdaa.org.il/'),('ישראכרט','https://www.isracard.co.il/'),('MAX','https://www.max.co.il/'),('כאל','https://www.cal-online.co.il/'),('פואנטה','https://www.poenta.co.il/feed/'),('ynet','https://www.ynet.co.il/'),('וואלה','https://www.walla.co.il/'),('ICE','https://www.ice.co.il/'),('KSP','https://ksp.co.il/'),('זאפ','https://www.zap.co.il/')]],
 'cartoons':[(n,u,'') for n,u in [('ישראל היום','https://www.israelhayom.co.il/caricatures'),('הארץ','https://www.haaretz.co.il/'),('מעריב','https://www.maariv.co.il/'),('מקור ראשון','https://www.makorrishon.co.il/'),('כלכליסט','https://www.calcalist.co.il/'),('גלובס','https://www.globes.co.il/')]]}
 class PublicPage(HTMLParser):
@@ -425,10 +425,32 @@ def fintech_source(n,u,q):
     try:return source(n,u,q)
     except Exception as e:raise ValueError('Fintech source: '+'; '.join(errors+[str(e)]))
 
+TECH_RE=re.compile(r'בינה מלאכותית|מודל שפה|סוכן חכם|סוכני AI|צ[׳\']אטבוט|סייבר|טכנולוגי[הת]|טכנולוגיות|מחשב|מעבד|שבב|סמארטפון|אפליקצי|מערכת הפעלה|תוכנה|חומרה|מיקרוסופט|גוגל|אפל\b|אנבידיה|אינטל|רובוט|אוטומציה|ענן|שרתים|קוד פתוח|AI\b|artificial intelligence|machine learning|LLM\b|generative|chatbot|OpenAI|Anthropic|ChatGPT|Claude|Gemini|Copilot|Nvidia|AMD\b|Intel\b|Apple\b|Google\b|Microsoft\b|Android|iOS\b|macOS|Windows|software|hardware|chip|processor|smartphone|laptop|robot|cybersecurity|app\b|browser|cloud|data cent[er]+|automation|open source|tech(?:nology)?\b',re.I)
+TECH_AI=re.compile(r'בינה מלאכותית|מודל שפה|למידת מכונה|סוכני AI|AI\b|artificial intelligence|machine learning|LLM\b|generative|chatbot|OpenAI|Anthropic|ChatGPT|Claude|Gemini|Copilot',re.I)
+def tech_relevant(x):
+    if FINTECH_NOISE.search(x.get('url','')):return False
+    text=x.get('title','')+' '+x.get('summary','')
+    return bool(TECH_RE.search(text))
+def tech_source(n,u,q):
+    endpoints=[u]
+    if n=='TechCrunch':endpoints.insert(0,'https://techcrunch.com/category/artificial-intelligence/feed/')
+    if n=='The Verge':endpoints.insert(0,'https://www.theverge.com/rss/ai-artificial-intelligence/index.xml')
+    rows={};errors=[]
+    for endpoint in endpoints:
+        try:
+            for x in feed(endpoint,n):
+                if x.get('date') and same_site(x['url'],u) and tech_relevant(x):rows[x['url'].split('#')[0]]=x
+        except Exception as e:errors.append(str(e))
+    if rows:return sorted(rows.values(),key=lambda x:x['date'],reverse=True),'publisher technology and AI RSS'
+    # Discover feeds or article metadata on the publisher homepage.
+    try:return source(n,'https://'+urlparse(u).netloc+'/',q)
+    except Exception as e:raise ValueError('Tech source: '+'; '.join(errors+[str(e)]))
+
 def category(n,u,q,cat):
     if cat=='news' and n=='רוטר':rows,method=rotter_flash(u)
     elif cat=='news' and n=='כאן 11':rows,method=kan_flash(u)
     elif cat=='news' and n=='N12':rows,method=n12_daily(u)
+    elif cat=='tech':rows,method=tech_source(n,u,q)
     elif cat=='fintech':rows,method=fintech_source(n,u,q)
     elif n=='ביזפורטל' and cat=='economy':rows,method=bizportal_source()
     elif cat=='cartoons':rows,method=cartoons(n,u,q)
@@ -440,6 +462,7 @@ def category(n,u,q,cat):
         t=x['title']+' '+x.get('summary','')
         if re.search(r'תוכן ממומן|בשיתוף|תוכן שיווקי|פרסומת|sponsored',t,re.I):continue
         if cat=='economy' and not economy_relevant(x):continue
+        if cat=='tech' and not tech_relevant(x):continue
         if cat=='fintech' and not fintech_relevant(x):continue
         if cat=='deals' and not re.search(r'מבצע|הנח[הת]|הטב[הת]|קופון|מחיר מיוחד|% הנחה',t):continue
         if cat=='cartoons' and (not x['image'] or not re.search(r'קריקטור|cartoon',x['title'],re.I)):continue
