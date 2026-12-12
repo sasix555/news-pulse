@@ -27,14 +27,16 @@ def feed(url,name):
         media=next((x.get('url','') for x in e.iter() if x.tag.split('}')[-1] in ('thumbnail','content','enclosure') and (x.get('medium')=='image' or x.get('type','').startswith('image/') or x.tag.endswith('thumbnail'))),'')
         audio=next((x.get('url','') for x in e if x.tag.endswith('enclosure') and x.get('type','').startswith('audio/')),'')
         title=clean(get('title')); source=clean(get('source')) or name
-        if title and safe(link): out.append(dict(title=title,source=source,url=link,date=date(get('pubDate') or get('published') or get('updated')),image=safe(media),audio=safe(audio),summary=clean(get('description'))[:180] if 'news.google.com' not in url else '',feed=name))
+        source_url=next((x.get('url','') for x in e if x.tag.split('}')[-1]=='source'),'')
+        if title and safe(link): out.append(dict(title=title,source=source,source_url=source_url,url=link,date=date(get('pubDate') or get('published') or get('updated')),image=safe(media),audio=safe(audio),summary=clean(get('description'))[:180] if 'news.google.com' not in url else '',feed=name))
     return out[:40]
 SOURCES={
 'news':[('ynet','https://www.ynet.co.il/Integration/StoryRss1854.xml','site:ynet.co.il מבזקים'),('N12',None,'site:mako.co.il חדשות מבזקים'),('גל״צ',None,'site:glz.co.il חדשות'),('רוטר',None,'site:rotter.net סקופים')],
 'economy':[(n,None,'site:'+d) for n,d in [('כלכליסט','calcalist.co.il'),('דה מרקר','themarker.com'),('גלובס','globes.co.il'),('הבורסה','tase.co.il'),('בנק ישראל','boi.org.il')]],
 'fintech':[('ישראל',None,'פינטק OR אשראי OR תשלומים OR בנקים ישראל'),('Finextra','https://www.finextra.com/rss/headlines.aspx','site:finextra.com fintech'),('FinTech Futures',None,'site:fintechfutures.com fintech')],
 'tech':[('גיקטיים','https://www.geektime.co.il/feed/','site:geektime.co.il'),('TGspot','https://www.tgspot.co.il/feed/','site:tgspot.co.il'),('TechCrunch','https://techcrunch.com/feed/','site:techcrunch.com'),('AI',None,'בינה מלאכותית OR OpenAI OR סייבר')],
-'deals':[(n,None,q+' when:2d') for n,q in [('חבר','מועדון חבר מבצע'),('HOT','מועדון הוט הטבה'),('פיס פלוס','פיס פלוס מבצע'),('ביחד בשבילך','ביחד בשבילך הטבה'),('צרכנות','מבצע הנחה צרכנות קופון')]],
+'deals':[(n,None,q+' when:2d') for n,q in [
+('חבר','מועדון חבר מבצע'),('HOT','מועדון הוט הטבה'),('פיס פלוס','פיס פלוס מבצע'),('ביחד בשבילך','ביחד בשבילך הטבה'),('אשמורת','אשמורת הטבה'),('HTZone','הייטקזון מבצע'),('צרכנות','(מבצע OR הנחה OR הטבה OR קופון)')]],
 'cartoons':[(n,None,'site:'+d+' קריקטורה') for n,d in [('ישראל היום','israelhayom.co.il'),('הארץ','haaretz.co.il'),('מעריב','maariv.co.il'),('מקור ראשון','makorrishon.co.il')]]}
 def source(n,direct,q):
     if direct:
@@ -43,6 +45,23 @@ def source(n,direct,q):
             if rows:return rows,'RSS'
         except Exception: pass
     return feed(google(q),n),'Google News'
+# Explicit Israeli publisher allowlist, including Israeli publishers using .com.
+DEAL_DOMAINS=('ynet.co.il','mako.co.il','n12.co.il','walla.co.il','calcalist.co.il','themarker.com','globes.co.il','maariv.co.il','israelhayom.co.il','haaretz.co.il','ice.co.il','poenta.co.il','consumers.org.il','htzone.co.il','hot.co.il','hvr.co.il','pais.co.il','ashmoret-itu.co.il','histadrut.org.il','ksp.co.il','ivory.co.il','zap.co.il')
+def israeli_deals(n,q):
+    rows=[]
+    # Scope search at publisher level, then independently validate RSS source URL.
+    for group in (DEAL_DOMAINS[:12],DEAL_DOMAINS[12:]):
+        sites=' OR '.join('site:'+d for d in group)
+        try: rows.extend(feed(google('('+q.replace(' when:2d','')+') ('+sites+') when:2d'),n))
+        except Exception: pass
+    out=[]; seen=set(); now=time.time()
+    for x in rows:
+        host=(urlparse(x.get('source_url') or x['url']).hostname or '').lower().rstrip('.')
+        if not any(host==d or host.endswith('.'+d) for d in DEAL_DOMAINS): continue
+        if not x['date'] or not 0<=now-x['date']<=172800: continue
+        if x['url'] in seen: continue
+        seen.add(x['url']); out.append(x)
+    return sorted(out,key=lambda x:x['date'],reverse=True),'Israeli publishers only'
 def fx(): return js('https://www.boi.org.il/PublicApi/GetExchangeRates')['exchangeRates']
 def prime(): return float(js('https://www.boi.org.il/PublicApi/GetInterest')['currentInterest'])+1.5
 def index():
@@ -100,7 +119,7 @@ def cartoons(n,direct,q):
 def main():
     tasks={}
     for cat,ss in SOURCES.items():
-        for n,d,q in ss:tasks[cat+'|'+n]=lambda n=n,d=d,q=q,cat=cat:cartoons(n,d,q) if cat=='cartoons' else source(n,d,q)
+        for n,d,q in ss:tasks[cat+'|'+n]=lambda n=n,d=d,q=q,cat=cat:cartoons(n,d,q) if cat=='cartoons' else israeli_deals(n,q) if cat=='deals' else source(n,d,q)
     tasks.update({'metrics|fx':fx,'metrics|prime':prime,'metrics|index':index,'audio|גל״צ':audio})
     def run(pair):
         k,f=pair
