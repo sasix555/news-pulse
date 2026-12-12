@@ -157,7 +157,11 @@ def kan_direct(u):
     for href,text,context in p.rows:
         m=re.search(r'(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)',text)
         if not m:
-            m=re.search(r'(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)\s*(text[:m.start()]+' '+text[m.end():]).strip(' ·|-')
+            m=re.search(r'(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)\s*$',context)
+            if not m:continue
+            h,minute=int(m.group(1)),int(m.group(2));title=text.strip(' ·|-')
+        else:
+            h,minute=int(m.group(1)),int(m.group(2));title=(text[:m.start()]+' '+text[m.end():]).strip(' ·|-')
         if len(title)<10 or title.startswith('שידור ישיר'):continue
         try:d=now.replace(hour=h,minute=minute,second=0,microsecond=0)
         except ValueError:continue
