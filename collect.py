@@ -34,7 +34,7 @@ def feed(url,name):
 SOURCES={
 'news':[('ynet','https://www.ynet.co.il/Integration/StoryRss1854.xml',''),('כאן 11','https://www.kan.org.il/newsflash/',''),('רוטר','https://rotter.net/news/news.php',''),('N12','https://www.mako.co.il/news-dailynews','')],
 'economy':[('כלכליסט','https://www.calcalist.co.il/',''),('דה מרקר','https://www.themarker.com/',''),('גלובס','https://www.globes.co.il/',''),('ביזפורטל','https://www.bizportal.co.il/','')],
-'fintech':[(n,u,'') for n,u in [('כלכליסט','https://www.calcalist.co.il/'),('גלובס','https://www.globes.co.il/'),('דה מרקר','https://www.themarker.com/'),('ביזפורטל','https://www.bizportal.co.il/'),('FUNDER','https://www.funder.co.il/'),('גיקטיים','https://www.geektime.co.il/feed/'),('בנק ישראל','https://www.boi.org.il/'),('ישראכרט','https://www.isracard.co.il/'),('MAX','https://www.max.co.il/'),('כאל','https://www.cal-online.co.il/')]],
+'fintech':[('אנשים ומחשבים','https://www.pc.co.il/feed/',''),('כלכליסט','https://www.calcalist.co.il/calcalistech',''),('גלובס','https://www.globes.co.il/',''),('גיקטיים','https://www.geektime.co.il/feed/','')],
 'tech':[(n,u,'') for n,u in [('גיקטיים','https://www.geektime.co.il/feed/'),('TGspot','https://www.tgspot.co.il/feed/'),('TechCrunch','https://techcrunch.com/feed/'),('The Verge','https://www.theverge.com/rss/index.xml'),('OpenAI','https://openai.com/news/rss.xml'),('Anthropic','https://www.anthropic.com/news'),('Google AI','https://blog.google/technology/ai/rss/'),('Microsoft','https://blogs.microsoft.com/feed/'),('Apple','https://www.apple.com/newsroom/rss-feed.rss')]],
 'deals':[(n,u,'') for n,u in [('חבר','https://www.hvr.co.il/'),('HOT','https://www.hot.co.il/'),('ביחד בשבילך','https://www.histadrut.org.il/'),('פיס פלוס','https://www.pais.co.il/'),('אשמורת','https://www.ashmoret-itu.co.il/'),('הייטקזון','https://www.htzone.co.il/'),('בהצדעה','https://www.behatsdaa.org.il/'),('ישראכרט','https://www.isracard.co.il/'),('MAX','https://www.max.co.il/'),('כאל','https://www.cal-online.co.il/'),('פואנטה','https://www.poenta.co.il/feed/'),('ynet','https://www.ynet.co.il/'),('וואלה','https://www.walla.co.il/'),('ICE','https://www.ice.co.il/'),('KSP','https://ksp.co.il/'),('זאפ','https://www.zap.co.il/')]],
 'cartoons':[(n,u,'') for n,u in [('ישראל היום','https://www.israelhayom.co.il/caricatures'),('הארץ','https://www.haaretz.co.il/'),('מעריב','https://www.maariv.co.il/'),('מקור ראשון','https://www.makorrishon.co.il/'),('כלכליסט','https://www.calcalist.co.il/'),('גלובס','https://www.globes.co.il/')]]}
@@ -393,11 +393,44 @@ def bizportal_source():
     try:return bizportal_telegram()
     except Exception as e:raise ValueError('Bizportal public pages: '+'; '.join(errors)+'; Telegram: '+str(e))
 
+FINTECH_RE=re.compile(r'פינטק|fintech|בנקאות דיגיטלית|בנק דיגיטלי|בנקאות פתוחה|open banking|ארנק דיגיטלי|תשלומים|סליקה|כרטיסי אשראי|חברות אשראי|ישראכרט|פייבוקס|paybox|bit\b|תשתית פיננסית|רגולציה פיננסית|הונאות פיננסיות|בינה מלאכותית|סייבר|הייטק|היי[ -]טק|סטארט[ -]?אפ|חברות הזנק|ענן|מערכות מידע|טרנספורמציה דיגיטלית|אוטומציה|פיתוח תוכנה|קוד פתוח|שבבים|גיוס הון|אקזיט|טכנולוגי[הת]|טכנולוגיות|למידת מכונה|generative ai|artificial intelligence|machine learning|cybersecurity|software|startup|openai|anthropic|chatgpt|copilot|claude|gemini|data center|מרכזי נתונים',re.I)
+FINTECH_NOISE=re.compile(r'/(?:sports?|health|culture|celebs|entertainment|food|recipes|travel|fashion|lifestyle)(?:/|[?])',re.I)
+def fintech_relevant(x):
+    title=x.get('title','');summary=x.get('summary','');link=x.get('url','')
+    if FINTECH_NOISE.search(link):return False
+    if FINTECH_RE.search(title):return True
+    return len(set(m.group(0).lower() for m in FINTECH_RE.finditer(summary)))>=2
+def fintech_source(n,u,q):
+    # Merge publisher-owned feeds and relevant sections, preserving dates and links.
+    candidates={
+        'אנשים ומחשבים':['https://www.pc.co.il/feed/','https://www.pc.co.il/'],
+        'כלכליסט':['https://www.calcalist.co.il/calcalistech','https://www.calcalist.co.il/GeneralRSS/0,16335,L-8,00.xml'],
+        'גלובס':['https://www.globes.co.il/news/פינטק.tag','https://www.globes.co.il/webservice/rss/rssfeeder.asmx/FeederNode?iID=585','https://www.globes.co.il/webservice/rss/rssfeeder.asmx/FeederNode?iID=2'],
+        'גיקטיים':['https://www.geektime.co.il/feed/']
+    }.get(n,[u])
+    rows={};errors=[]
+    for endpoint in candidates:
+        try:
+            if 'rss' in endpoint.lower() or endpoint.endswith('/feed/'):
+                found=feed(endpoint,n)
+            else:
+                # Prefer section links over generic feed shortcuts.
+                found=linked_articles(n,endpoint)
+            for x in found:
+                if x.get('date') and same_site(x['url'],u) and fintech_relevant(x):
+                    rows[x['url'].split('#')[0]]=x
+        except Exception as e:errors.append(str(e))
+    if rows:return sorted(rows.values(),key=lambda x:x['date'],reverse=True),'publisher fintech/technology feeds and sections'
+    # Use existing source discovery only if targeted sources supplied no matching items.
+    try:return source(n,u,q)
+    except Exception as e:raise ValueError('Fintech source: '+'; '.join(errors+[str(e)]))
+
 def category(n,u,q,cat):
     if cat=='news' and n=='רוטר':rows,method=rotter_flash(u)
     elif cat=='news' and n=='כאן 11':rows,method=kan_flash(u)
     elif cat=='news' and n=='N12':rows,method=n12_daily(u)
-    elif n=='ביזפורטל' and cat in ('economy','fintech'):rows,method=bizportal_source()
+    elif cat=='fintech':rows,method=fintech_source(n,u,q)
+    elif n=='ביזפורטל' and cat=='economy':rows,method=bizportal_source()
     elif cat=='cartoons':rows,method=cartoons(n,u,q)
     else:rows,method=source(n,u,q)
     now=time.time()
@@ -407,7 +440,7 @@ def category(n,u,q,cat):
         t=x['title']+' '+x.get('summary','')
         if re.search(r'תוכן ממומן|בשיתוף|תוכן שיווקי|פרסומת|sponsored',t,re.I):continue
         if cat=='economy' and not economy_relevant(x):continue
-        if cat=='fintech' and not re.search(r'בנק|אשראי|פינטק|סליקה|תשלומ|ישראכרט|PayBox|ארנק דיגיטלי|כאל|רגולציה פיננסית|ביטוח|מועדון לקוחות',t,re.I):continue
+        if cat=='fintech' and not fintech_relevant(x):continue
         if cat=='deals' and not re.search(r'מבצע|הנח[הת]|הטב[הת]|קופון|מחיר מיוחד|% הנחה',t):continue
         if cat=='cartoons' and (not x['image'] or not re.search(r'קריקטור|cartoon',x['title'],re.I)):continue
         out.append(x)
