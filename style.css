@@ -77,3 +77,5 @@ main section[data-panel="live"] .head{background:#e1e7ed;color:#344e60}.liveDot{
 #news .flashRecord time{display:block;margin:0 0 3px;font-weight:400;font-size:calc(var(--reading-size) - 1px)}
 @container(max-width:700px){#news{grid-template-columns:repeat(2,minmax(0,1fr))}#news .ticker:nth-child(2n){border-inline-end:0}#news .ticker:nth-child(-n+2){border-bottom:1px solid #d4dbe0}}
 @container(max-width:360px){#news{grid-template-columns:minmax(0,1fr)}#news .ticker{border-inline-end:0;border-bottom:1px solid #d4dbe0}}
+
+main section[data-panel="live11"] .head,main section[data-panel="live13"] .head{background:#e1e7ed;color:#344e60}#live11Panel .liveBody,#live13Panel .liveBody{overflow:hidden;background:#000}#live11Panel .directLiveVideo,#live13Panel .livePlayerFrame{min-height:0;flex:1 1 0;width:100%;height:100%;object-fit:contain;border:0}@media(max-width:849px){#live11Panel,#live13Panel{min-height:320px}}
