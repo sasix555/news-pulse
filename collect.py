@@ -28,7 +28,7 @@ def feed(url,name):
         audio=next((x.get('url','') for x in e if x.tag.endswith('enclosure') and x.get('type','').startswith('audio/')),'')
         title=clean(get('title')); source=clean(get('source')) or name
         source_url=next((x.get('url','') for x in e if x.tag.split('}')[-1]=='source'),'')
-        if title and safe(link): out.append(dict(title=title,source=source,source_url=source_url,url=link,date=date(get('pubDate') or get('published') or get('updated')),image=safe(media),audio=safe(audio),summary=clean(get('description'))[:180] if 'news.google.com' not in url else '',feed=name))
+        if title and safe(link): out.append(dict(title=title,source=source,source_url=source_url,url=link,date=date(get('pubDate') or get('published') or get('updated')),image=safe(media),audio=safe(audio),summary=clean(get('subtitle') or get('description') or get('summary'))[:240] if 'news.google.com' not in url else '',feed=name))
     return out[:40]
 # Direct public sources only; no Google News fallback.
 SOURCES={
@@ -83,7 +83,7 @@ def source(n,direct,q):
                 im=x.get('image','')
                 if isinstance(im,list):im=im[0] if im else ''
                 if isinstance(im,dict):im=im.get('url','')
-                out.append(dict(title=title,source=n,feed=n,url=link,date=stamp,image=safe(urljoin(direct,im)) if isinstance(im,str) and im else '',audio='',summary=clean(x.get('description') or '')[:180]))
+                out.append(dict(title=title,source=n,feed=n,url=link,date=stamp,image=safe(urljoin(direct,im)) if isinstance(im,str) and im else '',audio='',summary=clean(x.get('alternativeHeadline') or x.get('description') or '')[:240]))
         except Exception:pass
     if out:return out,'direct structured data'
     if n not in ('N12','כאן 11','רוטר'):
