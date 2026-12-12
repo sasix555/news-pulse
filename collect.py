@@ -202,9 +202,40 @@ def kan_structured_flashes(u):
     if not out:raise ValueError('Kan structured flash data unavailable')
     return out,'Kan official structured flash data'
 
+def kan_context_flashes(u):
+    # Match only links from the official dedicated flash page or its news fragment.
+    out=[];now=datetime.now(ZoneInfo('Asia/Jerusalem'))
+    for endpoint in (u,'https://www.kan.org.il/umbraco/surface/WhatsHappeningSurface/GetNews'):
+        try:
+            raw=decode_page(fetch(endpoint))
+            p=KanDirectParser();p.feed(raw)
+            for href,title,context in p.rows:
+                link=urljoin(u,href)
+                if not same_site(link,u) or not re.search(r'/liveid-|/newsflash/|/content/kan-news/',link,re.I) or link.rstrip('/')==u.rstrip('/'):continue
+                m=re.search(r'(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)',title)
+                if m:
+                    title=(title[:m.start()]+' '+title[m.end():]).strip()
+                else:
+                    matches=list(re.finditer(r'(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)',context[-100:]))
+                    if not matches:continue
+                    m=matches[-1]
+                    if context[-100:][m.end():].strip(' \t\n|-·'):continue
+                if len(title)<12:continue
+                stamp=now.replace(hour=int(m[1]),minute=int(m[2]),second=0,microsecond=0)
+                dm=list(re.finditer(r'(?<!\d)(\d{1,2})[./](\d{1,2})[./](\d{4})(?!\d)',context))
+                if dm:
+                    d,mo,y=map(int,dm[-1].groups())
+                    try:stamp=stamp.replace(year=y,month=mo,day=d)
+                    except ValueError:continue
+                elif stamp>now:stamp-=timedelta(days=1)
+                if 0<=(now-stamp).total_seconds()<=43200:out.append(flash_item('כאן 11',title,link,stamp.timestamp()))
+        except Exception:pass
+    if not out:raise ValueError('Kan: no recent flash timestamps in link context')
+    return out,'Kan official flash page context'
+
 def kan_flash(u):
     errors=[]; now=time.time()
-    for fn in (kan_direct,kan_flash_legacy,kan_page_flashes,kan_structured_flashes):
+    for fn in (kan_direct,kan_flash_legacy,kan_page_flashes,kan_structured_flashes,kan_context_flashes):
         try:
             rows,method=fn(u)
             recent=[x for x in rows if x.get('date') and 0<=now-x['date']<=43200]
@@ -437,12 +468,12 @@ def fintech_source(n,u,q):
         'אנשים ומחשבים':['https://www.pc.co.il/feed/','https://www.pc.co.il/'],
         'כלכליסט':['https://www.calcalist.co.il/calcalistech','https://www.calcalist.co.il/GeneralRSS/0,16335,L-8,00.xml'],
         'גלובס':['https://www.globes.co.il/news/פינטק.tag','https://www.globes.co.il/webservice/rss/rssfeeder.asmx/FeederNode?iID=585','https://www.globes.co.il/webservice/rss/rssfeeder.asmx/FeederNode?iID=2'],
-        'גיקטיים':['https://www.geektime.co.il/feed/','https://www.geektime.co.il/']
+        'גיקטיים':['https://www.geektime.co.il/rss/','https://www.geektime.co.il/feed/','https://feeds.feedburner.com/newsgeekfeed','https://www.geektime.co.il/']
     }.get(n,[u])
     rows={};errors=[]
     for endpoint in candidates:
         try:
-            if 'rss' in endpoint.lower() or endpoint.endswith('/feed/'):
+            if 'rss' in endpoint.lower() or 'feedburner.com' in endpoint or endpoint.endswith('/feed/'):
                 found=feed(endpoint,n)
             else:
                 # Prefer section links over generic feed shortcuts.
@@ -611,7 +642,7 @@ class CartoonPage(HTMLParser):
         if tag=='img':
             alt=a.get('alt','')
             if 'קריקטור' in alt or 'cartoon' in alt.lower():
-                self.images.append((a.get('data-src') or a.get('src') or '',alt))
+                self.images.append((a.get('data-src') or a.get('data-lazy-src') or a.get('src') or '',alt))
         if tag=='a' and a.get('href'): self.links.append(a['href'])
 def xkcd_cartoon():
     x=js('https://xkcd.com/info.0.json')
@@ -656,10 +687,9 @@ def israel_hayom_cartoon_fallback(direct):
         try:
             raw=decode_page(fetch(link))
             p=CartoonPage();p.feed(raw)
-            title=clean(p.meta.get('og:title') or '')
-            if not title:
-                m=re.search(r'<title\b[^>]*>(.*?)</title>',raw,re.I|re.S)
-                title=clean(m.group(1)) if m else ''
+            titles=[clean(p.meta.get('og:title') or '')]
+            titles.extend(clean(t) for t in re.findall(r'<(?:title|h1)\b[^>]*>(.*?)</(?:title|h1)>',raw,re.I|re.S))
+            title=next((t for t in titles if re.search(r'קריקטור',t) and day.strftime('%d.%m.%Y') in t), ' '.join(titles))
             if not re.search(r'קריקטור',title):return None
             dates=re.findall(r'(?<!\d)(\d{1,2})[./-](\d{1,2})[./-](\d{4})(?!\d)',title)
             valid=False
