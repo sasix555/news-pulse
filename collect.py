@@ -33,7 +33,7 @@ def feed(url,name):
 # Direct public sources only; no Google News fallback.
 SOURCES={
 'news':[('ynet','https://www.ynet.co.il/Integration/StoryRss1854.xml',''),('כאן 11','https://www.kan.org.il/newsflash/',''),('רוטר','https://rotter.net/news/news.php',''),('N12','https://www.mako.co.il/news-dailynews','')],
-'economy':[('כלכליסט','https://www.calcalist.co.il/',''),('דה מרקר','https://www.themarker.com/',''),('גלובס','https://www.globes.co.il/','')],
+'economy':[('כלכליסט','https://www.calcalist.co.il/',''),('דה מרקר','https://www.themarker.com/',''),('גלובס','https://www.globes.co.il/',''),('ביזפורטל','https://www.bizportal.co.il/','')],
 'fintech':[(n,u,'') for n,u in [('כלכליסט','https://www.calcalist.co.il/'),('גלובס','https://www.globes.co.il/'),('דה מרקר','https://www.themarker.com/'),('ביזפורטל','https://www.bizportal.co.il/'),('FUNDER','https://www.funder.co.il/'),('גיקטיים','https://www.geektime.co.il/feed/'),('בנק ישראל','https://www.boi.org.il/'),('ישראכרט','https://www.isracard.co.il/'),('MAX','https://www.max.co.il/'),('כאל','https://www.cal-online.co.il/')]],
 'tech':[(n,u,'') for n,u in [('גיקטיים','https://www.geektime.co.il/feed/'),('TGspot','https://www.tgspot.co.il/feed/'),('TechCrunch','https://techcrunch.com/feed/'),('The Verge','https://www.theverge.com/rss/index.xml'),('OpenAI','https://openai.com/news/rss.xml'),('Anthropic','https://www.anthropic.com/news'),('Google AI','https://blog.google/technology/ai/rss/'),('Microsoft','https://blogs.microsoft.com/feed/'),('Apple','https://www.apple.com/newsroom/rss-feed.rss')]],
 'deals':[(n,u,'') for n,u in [('חבר','https://www.hvr.co.il/'),('HOT','https://www.hot.co.il/'),('ביחד בשבילך','https://www.histadrut.org.il/'),('פיס פלוס','https://www.pais.co.il/'),('אשמורת','https://www.ashmoret-itu.co.il/'),('הייטקזון','https://www.htzone.co.il/'),('בהצדעה','https://www.behatsdaa.org.il/'),('ישראכרט','https://www.isracard.co.il/'),('MAX','https://www.max.co.il/'),('כאל','https://www.cal-online.co.il/'),('פואנטה','https://www.poenta.co.il/feed/'),('ynet','https://www.ynet.co.il/'),('וואלה','https://www.walla.co.il/'),('ICE','https://www.ice.co.il/'),('KSP','https://ksp.co.il/'),('זאפ','https://www.zap.co.il/')]],
@@ -105,7 +105,7 @@ def source(n,direct,q):
                 if rows:return [x for x in rows if same_site(x['url'],direct)],'direct discovered RSS'
             except Exception:pass
     return linked_articles(n,direct),'direct article metadata'
-AGES={'news':12,'economy':168,'fintech':168,'tech':168,'deals':168,'cartoons':168}
+AGES={'news':12,'economy':720,'fintech':168,'tech':168,'deals':168,'cartoons':168}
 def flash_item(n,title,link,stamp):
     return dict(title=title,source=n,feed=n,url=link,date=stamp,image='',audio='',summary='')
 def decode_page(b):
