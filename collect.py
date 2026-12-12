@@ -20,7 +20,7 @@ def date(s):
     return d.replace(tzinfo=d.tzinfo or timezone.utc).timestamp()
 def feed(url,name):
     root=ET.fromstring(fetch(url)); out=[]
-    for e in root.findall('.//item')+root.findall('.//{http://www.w3.org/2005/Atom}entry'):
+    for e in [e for e in root.iter() if e.tag.split('}')[-1] in ('item','entry')]:
         def get(k):
             return next((x.text or '' for x in e if x.tag.split('}')[-1]==k),'')
         link=get('link') or next((x.get('href','') for x in e if x.tag.split('}')[-1]=='link'),'')
@@ -60,6 +60,7 @@ def same_site(a,b):
     x,y=host(a),host(b)
     return bool(x and y and (x==y or x.endswith('.'+y) or y.endswith('.'+x)))
 DIRECT_FEEDS={
+'גלובס':['https://www.globes.co.il/webservice/rss/rssfeeder.asmx/FeederNode?iID=2','https://www.globes.co.il/webservice/rss/rssfeeder.asmx/FeederNode?iID=585'],
 'כלכליסט':['https://www.calcalist.co.il/GeneralRSS/0,16335,L-8,00.xml','https://www.calcalist.co.il/GeneralRSS/0,16335,L-2,00.xml'],
 'דה מרקר':['https://www.themarker.com/srv/tm-all-articles'],
 'הארץ':['https://www.haaretz.co.il/srv/htz---all-articles']}
@@ -67,7 +68,7 @@ def source(n,direct,q):
     for endpoint in DIRECT_FEEDS.get(n,[]):
         try:
             rows=[x for x in feed(endpoint,n) if same_site(x['url'],direct)]
-            if rows:return rows,'publisher RSS'
+            if any(x['date'] and 0<=time.time()-x['date']<=604800 for x in rows):return rows,'publisher RSS'
         except Exception:pass
     try:
         rows=feed(direct,n)
@@ -94,7 +95,7 @@ def source(n,direct,q):
                 if isinstance(im,dict):im=im.get('url','')
                 out.append(dict(title=title,source=n,feed=n,url=link,date=stamp,image=safe(urljoin(direct,im)) if isinstance(im,str) and im else '',audio='',summary=clean(x.get('alternativeHeadline') or x.get('description') or '')[:240]))
         except Exception:pass
-    if out:return out,'direct structured data'
+    if any(x['date'] and 0<=time.time()-x['date']<=604800 for x in out):return out,'direct structured data'
     if n not in ('N12','כאן 11','רוטר'):
         for href in p.feeds[:3]:
             u=urljoin(direct,href)
@@ -103,7 +104,7 @@ def source(n,direct,q):
                 rows=feed(u,n)
                 if rows:return [x for x in rows if same_site(x['url'],direct)],'direct discovered RSS'
             except Exception:pass
-    raise ValueError('No dated public feed or structured entries found')
+    return linked_articles(n,direct),'direct article metadata'
 AGES={'news':12,'economy':168,'fintech':168,'tech':168,'deals':168,'cartoons':168}
 def flash_item(n,title,link,stamp):
     return dict(title=title,source=n,feed=n,url=link,date=stamp,image='',audio='',summary='')
@@ -162,6 +163,9 @@ def kan_flash(u):
         titles=re.findall(r'<h[1-6]\b[^>]*>(.*?)</h[1-6]>',block,re.I|re.S)
         if not titles:titles=re.findall(r'<(?:div|span|p)\b[^>]*class=["\'][^"\']*(?:headline|title)[^"\']*["\'][^>]*>(.*?)</(?:div|span|p)>',block,re.I|re.S)
         title=next((clean(t) for t in titles if len(clean(t))>10),'')
+        if not title:
+            candidates=re.findall(r'<(?:div|span|p)\b[^>]*class=["\'][^"\']*(?:f-news__text|f-news__content|f-news__desc)[^"\']*["\'][^>]*>(.*?)</(?:div|span|p)>',block,re.I|re.S)
+            title=next((clean(t) for t in candidates if len(clean(t))>10),'')
         if not title:continue
         href=re.search(r'<a\b[^>]*href=["\']([^"\']+)["\']',block,re.I)
         link=safe(urljoin(u,html.unescape(href.group(1)))) if href else u
@@ -216,10 +220,43 @@ def n12_daily(u):
         rows=[x for x in pool.map(article_link,links[:24]) if x]
     if rows:return rows,'N12 daily page article metadata'
     return source('N12',u,'')
+def linked_articles(n,u,cartoon=False):
+    p=CartoonPage();p.feed(decode_page(fetch(u)))
+    links=[]
+    for href in p.links:
+        link=urljoin(u,href).split('#')[0]
+        if not same_site(link,u) or link==u or link in links:continue
+        if re.search(r'/article/|/Article-|/ty-article|[?&]did=|/Article/|/news/[^/]+/[^/]+|/opinions/[^/]+|/caricatur',link,re.I):links.append(link)
+    def one(link):
+        try:
+            raw=decode_page(fetch(link));p=CartoonPage();p.feed(raw);m=p.meta
+            title=clean(m.get('og:title') or '')
+            stamp=date(m.get('article:published_time') or m.get('datePublished') or '')
+            im=m.get('og:image','')
+            summary=clean(m.get('og:description') or m.get('description') or '')[:240]
+            ld=PublicPage();ld.feed(raw)
+            for script in ld.scripts:
+                try:
+                    for x in walk(json.loads(script)):
+                        if not x.get('headline') or not x.get('datePublished'):continue
+                        title=clean(x['headline']);stamp=date(x['datePublished'])
+                        summary=clean(x.get('alternativeHeadline') or x.get('description') or summary)[:240]
+                        break
+                except Exception:pass
+            if not title or not stamp:return None
+            if cartoon and not re.search(r'קריקטור|cartoon',title,re.I):return None
+            if cartoon and p.images:im=p.images[0][0]
+            row=flash_item(n,title,link,stamp);row.update(summary=summary,image=safe(urljoin(link,im)) if im else '')
+            return row
+        except Exception:return None
+    with ThreadPoolExecutor(max_workers=4) as pool:rows=[x for x in pool.map(one,links[:30]) if x]
+    if not rows:raise ValueError('No dated public article metadata from '+u)
+    return rows
 def category(n,u,q,cat):
     if cat=='news' and n=='רוטר':rows,method=rotter_flash(u)
     elif cat=='news' and n=='כאן 11':rows,method=kan_flash(u)
     elif cat=='news' and n=='N12':rows,method=n12_daily(u)
+    elif cat=='cartoons':rows,method=cartoons(n,u,q)
     else:rows,method=source(n,u,q)
     now=time.time()
     out=[]
@@ -273,29 +310,30 @@ class CartoonPage(HTMLParser):
                 self.images.append((a.get('data-src') or a.get('src') or '',alt))
         if tag=='a' and a.get('href'): self.links.append(a['href'])
 def cartoons(n,direct,q):
-    rows,_=source(n,direct,q)
-    for x in rows[:8]:
-        if x['image'] and 'news.google.com' not in urlparse(x['image']).netloc: continue
-        x['image']=''
-        # Google News links can be opaque. Do not substitute unrelated thumbnails.
-        if 'news.google.com' in urlparse(x['url']).netloc: continue
-        try:
-            p=CartoonPage(); p.feed(fetch(x['url']).decode('utf-8','replace'))
-            if p.images: x['image']=safe(urljoin(x['url'],p.images[0][0]))
-        except Exception: pass
+    rows=[]
+    try:
+        items,_=source(n,direct,q)
+        rows.extend(x for x in items if re.search(r'קריקטור|cartoon',x['title'],re.I))
+    except Exception:pass
+    try:rows.extend(linked_articles(n,direct,True))
+    except Exception:pass
     if n=='ישראל היום':
         try:
-            u='https://www.israelhayom.co.il/caricatures'
-            p=CartoonPage(); p.feed(fetch(u).decode('utf-8','replace'))
-            for im,title in p.images[:8]:
-                image=safe(urljoin(u,im))
-                m=re.search(r'(\\d{1,2})[./](\\d{1,2})[./](\\d{4})',title)
-                if image and m:
-                    day,month,year=map(int,m.groups())
-                    stamp=datetime(year,month,day,tzinfo=timezone.utc).timestamp()
-                    rows.append(dict(title=title,source=n,url=u,date=stamp,image=image,audio='',summary='',feed=n))
-        except Exception: pass
-    return [x for x in rows if x['image']],'public cartoon images'
+            p=CartoonPage();p.feed(decode_page(fetch(direct)))
+            for im,title in p.images:
+                m=re.search(r'(\d{1,2})[./](\d{1,2})[./](\d{4})',title)
+                if not m or not im:continue
+                day,month,year=map(int,m.groups())
+                stamp=datetime(year,month,day,tzinfo=ZoneInfo('Asia/Jerusalem')).timestamp()
+                row=flash_item(n,title,direct,stamp);row['image']=safe(urljoin(direct,im));rows.append(row)
+        except Exception:pass
+    for x in rows:
+        if x.get('image'):continue
+        try:
+            p=CartoonPage();p.feed(decode_page(fetch(x['url'])))
+            if p.images:x['image']=safe(urljoin(x['url'],p.images[0][0]))
+        except Exception:pass
+    return [x for x in rows if x.get('image')],'dated cartoon images'
 def main():
     tasks={}
     for cat,ss in SOURCES.items():
