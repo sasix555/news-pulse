@@ -37,7 +37,8 @@ SOURCES={
 'fintech':[('אנשים ומחשבים','https://www.pc.co.il/feed/',''),('כלכליסט','https://www.calcalist.co.il/calcalistech',''),('גלובס','https://www.globes.co.il/',''),('גיקטיים','https://www.geektime.co.il/feed/','')],
 'tech':[('TGspot','https://www.tgspot.co.il/feed/',''),('HWzone','https://hwzone.co.il/feed/',''),('TechCrunch','https://techcrunch.com/feed/',''),('The Verge','https://www.theverge.com/rss/index.xml','')],
 'deals':[('Bee.Deals','https://bee.deals/dashboard/newDeals',''),('KSP','https://t.me/s/KSPcoil',''),('I Need It','https://t.me/s/ineeditil',''),('AliBuy','https://t.me/s/AliBuy4','')],
-'cartoons':[(n,u,'') for n,u in [('ישראל היום','https://www.israelhayom.co.il/caricatures'),('הארץ','https://www.haaretz.co.il/'),('מעריב','https://www.maariv.co.il/'),('מקור ראשון','https://www.makorrishon.co.il/'),('כלכליסט','https://www.calcalist.co.il/'),('גלובס','https://www.globes.co.il/')]]}
+'cartoons':[('הארץ','https://www.haaretz.co.il/opinions/caricatures',''),('ישראל היום','https://www.israelhayom.co.il/caricatures','')]}
+
 class PublicPage(HTMLParser):
     def __init__(self):
         super().__init__(); self.scripts=[]; self.current=None; self.feeds=[]
@@ -527,7 +528,7 @@ def category(n,u,q,cat):
     now=time.time()
     out=[]
     for x in rows:
-        if not x['date'] or x['date']>now or (cat!='deals' and now-x['date']>AGES[cat]*3600):continue
+        if not x['date'] or x['date']>now or (cat not in ('deals','cartoons') and now-x['date']>AGES[cat]*3600):continue
         t=x['title']+' '+x.get('summary','')
         if re.search(r'תוכן ממומן|בשיתוף|תוכן שיווקי|פרסומת|sponsored',t,re.I):continue
         if cat=='economy' and not economy_relevant(x):continue
@@ -583,30 +584,44 @@ class CartoonPage(HTMLParser):
                 self.images.append((a.get('data-src') or a.get('src') or '',alt))
         if tag=='a' and a.get('href'): self.links.append(a['href'])
 def cartoons(n,direct,q):
-    rows=[]
-    try:
-        items,_=source(n,direct,q)
-        rows.extend(x for x in items if re.search(r'קריקטור|cartoon',x['title'],re.I))
-    except Exception:pass
-    try:rows.extend(linked_articles(n,direct,True))
-    except Exception:pass
-    if n=='ישראל היום':
-        try:
-            p=CartoonPage();p.feed(decode_page(fetch(direct)))
-            for im,title in p.images:
-                m=re.search(r'(\d{1,2})[./](\d{1,2})[./](\d{4})',title)
-                if not m or not im:continue
+    # Only the publisher's dedicated cartoon section and explicitly identified cartoons.
+    raw=decode_page(fetch(direct));p=CartoonPage();p.feed(raw)
+    rows=[];now=time.time()
+    def add(title,link,stamp,im):
+        if not stamp or stamp>now or not im:return
+        im=safe(urljoin(link,im))
+        if not im or not same_site(link,direct):return
+        row=flash_item(n,title or 'קריקטורה',link,stamp);row['image']=im;rows.append(row)
+    for im,title in p.images:
+        m=re.search(r'(\d{1,2})[./-](\d{1,2})[./-](\d{4})',title)
+        if m:
+            try:
                 day,month,year=map(int,m.groups())
-                stamp=datetime(year,month,day,tzinfo=ZoneInfo('Asia/Jerusalem')).timestamp()
-                row=flash_item(n,title,direct,stamp);row['image']=safe(urljoin(direct,im));rows.append(row)
-        except Exception:pass
-    for x in rows:
-        if x.get('image'):continue
+                add(title,direct,datetime(year,month,day,tzinfo=ZoneInfo('Asia/Jerusalem')).timestamp(),im)
+            except ValueError:pass
+    ld=PublicPage();ld.feed(raw)
+    for script in ld.scripts:
         try:
-            p=CartoonPage();p.feed(decode_page(fetch(x['url'])))
-            if p.images:x['image']=safe(urljoin(x['url'],p.images[0][0]))
+            for x in walk(json.loads(script)):
+                title=x.get('headline') or x.get('name') or ''
+                if not isinstance(title,str) or not re.search(r'קריקטור|cartoon',title,re.I):continue
+                link=x.get('url') or x.get('mainEntityOfPage') or direct
+                if isinstance(link,dict):link=link.get('@id',direct)
+                if not isinstance(link,str):continue
+                im=x.get('image') or x.get('contentUrl') or ''
+                if isinstance(im,list):im=im[0] if im else ''
+                if isinstance(im,dict):im=im.get('url') or im.get('contentUrl') or ''
+                stamp=date(x.get('datePublished') or x.get('uploadDate') or '')
+                if isinstance(im,str):add(title,urljoin(direct,link),stamp,im)
         except Exception:pass
-    return [x for x in rows if x.get('image')],'dated cartoon images'
+    try:
+        for x in linked_articles(n,direct,True):
+            add(x['title'],x['url'],x['date'],x.get('image'))
+    except Exception:pass
+    # A dynamic empty gallery is not evidence of a current image.
+    if not rows:raise ValueError('No dated cartoon image exposed by dedicated publisher page; dynamic endpoint may be required')
+    return [max(rows,key=lambda x:x['date'])],'latest dated image from dedicated cartoon section'
+
 def main():
     tasks={}
     for cat,ss in SOURCES.items():
