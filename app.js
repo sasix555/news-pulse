@@ -130,4 +130,5 @@ function initPublicLive(id,source){
  v.addEventListener('playing',()=>{started=true;attempts=0;stopTimer()});
  connect();
 }
-initPublicLive('kan11Player','https://kan11.media.kan.org.il/hls/live/2024514/2024514/master.m3u8');
+initPublicLive('kan11Player','https://n-160-6.cdn.avcom-bezeq.tv/webcache/redge-il/livehls/oil/kancdn-live/live/kan11/live.livx/playlist.m3u8?bitrate=5692000&audioId=1&videoId=0');
+initPublicLive('reshet13Player','https://d18b0e6mopany4.cloudfront.net/out/v1/1a7c55961dec4c72b51d79e5d9216cff/index_4.m3u8');
