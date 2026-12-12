@@ -313,6 +313,55 @@ def economy_relevant(x):
     # A generic article mentioning money once is not enough.
     return len(set(m.group(0) for m in ECONOMY_CORE.finditer(summary)))>=2
 
+def bizportal_telegram():
+    # Publisher's own publicly accessible Telegram channel, not a news aggregator.
+    endpoint='https://t.me/s/Bizportal_il'
+    class Posts(HTMLParser):
+        def __init__(self):
+            super().__init__();self.posts=[];self.post=None;self.stack=[];self.capture=[]
+        def handle_starttag(self,tag,attrs):
+            a=dict(attrs);cls=a.get('class','').split()
+            if 'tgme_widget_message' in cls:
+                if self.post:self.posts.append(self.post)
+                self.post={'date':None,'links':[],'title':[],'text':[],'desc':[]}
+                self.stack=[];self.capture=[]
+            if not self.post:return
+            if tag=='time' and a.get('datetime'):self.post['date']=date(a['datetime'])
+            if tag=='a':
+                link=a.get('href','')
+                if same_site(link,'https://www.bizportal.co.il/') and re.search(r'/news/article/\d+',link,re.I):self.post['links'].append(link)
+            if tag in ('br','img','input','meta','link','hr','source','wbr'):return
+            kind=next((k for c,k in [('link_preview_title','title'),('link_preview_description','desc'),('tgme_widget_message_text','text')] if c in cls),None)
+            self.stack.append((tag,kind))
+        def handle_endtag(self,tag):
+            for i in range(len(self.stack)-1,-1,-1):
+                if self.stack[i][0]==tag:self.stack=self.stack[:i];break
+        def handle_data(self,d):
+            if self.post:
+                kind=next((k for _,k in reversed(self.stack) if k),None)
+                if kind:self.post[kind].append(d)
+    rows={};url=endpoint
+    for _ in range(3):
+        raw=decode_page(fetch(url));p=Posts();p.feed(raw)
+        if p.post:p.posts.append(p.post)
+        for post in p.posts:
+            if not post['date'] or not post['links']:continue
+            body=clean(' '.join(post['text']))
+            body=re.sub(r'https?://\S+','',body).strip()
+            title=clean(' '.join(post['title']))
+            if not title or title.lower()=='bizportal':title=body[:180].strip()
+            if not title:continue
+            link=post['links'][0].split('?')[0]
+            if link in rows:continue
+            row=flash_item('ביזפורטל',title,link,post['date'])
+            row['summary']=clean(' '.join(post['desc']))[:240] or (body[:240] if body!=title else '')
+            row['date_kind']='telegram';rows[link]=row
+        ids=[int(x) for x in re.findall(r'data-post=["\']Bizportal_il/(\d+)["\']',raw,re.I)]
+        if not ids or len(rows)>=40:break
+        url=endpoint+'?before='+str(min(ids))
+    if not rows:raise ValueError('Publisher Telegram: no dated Bizportal article links')
+    return sorted(rows.values(),key=lambda x:x['date'],reverse=True),'Bizportal official Telegram (post date)'
+
 def bizportal_source():
     # Public publisher category pages; no third-party news aggregation.
     endpoints=['https://www.bizportal.co.il/capitalmarket/','https://www.bizportal.co.il/todays_headlines','https://www.bizportal.co.il/']
@@ -324,7 +373,8 @@ def bizportal_source():
                 if x.get('date') and same_site(x['url'],endpoint):rows[x['url']]=x
         except Exception as e:errors.append(str(e))
     if rows:return sorted(rows.values(),key=lambda x:x['date'],reverse=True),'Bizportal public category pages'
-    raise ValueError('Bizportal public pages unavailable: '+'; '.join(errors))
+    try:return bizportal_telegram()
+    except Exception as e:raise ValueError('Bizportal public pages: '+'; '.join(errors)+'; Telegram: '+str(e))
 
 def category(n,u,q,cat):
     if cat=='news' and n=='רוטר':rows,method=rotter_flash(u)
