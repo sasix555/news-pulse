@@ -2,9 +2,10 @@ import json, re, html, time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from urllib.request import Request, urlopen
-from urllib.parse import urlencode, urlparse
+from urllib.parse import urlencode, urlparse, urljoin
 from concurrent.futures import ThreadPoolExecutor
 import xml.etree.ElementTree as ET
+from html.parser import HTMLParser
 def fetch(url):
     with urlopen(Request(url,headers={'User-Agent':'NewsPulse/1.0 (personal RSS reader)','Accept':'*/*'}),timeout=12) as r: return r.read(5_000_000)
 def js(url): return json.loads(fetch(url))
@@ -49,12 +50,57 @@ def index():
     v=[(t,x) for t,x in zip(a['timestamp'],a['indicators']['quote'][0]['close']) if x is not None]
     return {'change':(v[-1][1]/v[-2][1]-1)*100,'date':v[-1][0]}
 def audio():
-    a=feed('https://omny.fm/shows/newsbulletin/playlists/podcast/rss','גל״צ')
-    return max((x for x in a if x['audio'] and x['date']),key=lambda x:x['date'])
+    candidates=['https://omny.fm/shows/newsbulletin/playlists/podcast/rss','https://omny.fm/shows/newsbulletin/rss']
+    try:
+        page=fetch('https://omny.fm/shows/newsbulletin').decode('utf-8','replace')
+        candidates.extend(html.unescape(x) for x in re.findall(r'https://(?:www\\.)?omny\\.fm/[^"<> ]+/rss',page))
+    except Exception: pass
+    for u in dict.fromkeys(candidates):
+        try:
+            rows=feed(u,'גל״צ')
+            return max((x for x in rows if x['audio'] and x['date']),key=lambda x:x['date'])
+        except Exception: pass
+    raise ValueError('No playable bulletin RSS enclosure')
+class CartoonPage(HTMLParser):
+    def __init__(self):
+        super().__init__(); self.images=[]; self.meta={}; self.links=[]
+    def handle_starttag(self,tag,attrs):
+        a=dict(attrs)
+        if tag=='meta':
+            self.meta[a.get('property') or a.get('name') or '']=a.get('content','')
+        if tag=='img':
+            alt=a.get('alt','')
+            if 'קריקטור' in alt or 'cartoon' in alt.lower():
+                self.images.append((a.get('data-src') or a.get('src') or '',alt))
+        if tag=='a' and a.get('href'): self.links.append(a['href'])
+def cartoons(n,direct,q):
+    rows,_=source(n,direct,q)
+    for x in rows[:8]:
+        if x['image'] and 'news.google.com' not in urlparse(x['image']).netloc: continue
+        x['image']=''
+        # Google News links can be opaque. Do not substitute unrelated thumbnails.
+        if 'news.google.com' in urlparse(x['url']).netloc: continue
+        try:
+            p=CartoonPage(); p.feed(fetch(x['url']).decode('utf-8','replace'))
+            if p.images: x['image']=safe(urljoin(x['url'],p.images[0][0]))
+        except Exception: pass
+    if n=='ישראל היום':
+        try:
+            u='https://www.israelhayom.co.il/caricatures'
+            p=CartoonPage(); p.feed(fetch(u).decode('utf-8','replace'))
+            for im,title in p.images[:8]:
+                image=safe(urljoin(u,im))
+                m=re.search(r'(\\d{1,2})[./](\\d{1,2})[./](\\d{4})',title)
+                if image and m:
+                    day,month,year=map(int,m.groups())
+                    stamp=datetime(year,month,day,tzinfo=timezone.utc).timestamp()
+                    rows.append(dict(title=title,source=n,url=u,date=stamp,image=image,audio='',summary='',feed=n))
+        except Exception: pass
+    return [x for x in rows if x['image']],'public cartoon images'
 def main():
     tasks={}
     for cat,ss in SOURCES.items():
-        for n,d,q in ss:tasks[cat+'|'+n]=lambda n=n,d=d,q=q:source(n,d,q)
+        for n,d,q in ss:tasks[cat+'|'+n]=lambda n=n,d=d,q=q,cat=cat:cartoons(n,d,q) if cat=='cartoons' else source(n,d,q)
     tasks.update({'metrics|fx':fx,'metrics|prime':prime,'metrics|index':index,'audio|גל״צ':audio})
     def run(pair):
         k,f=pair
