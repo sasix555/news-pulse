@@ -1,5 +1,6 @@
 import json, re, html, time
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
 from email.utils import parsedate_to_datetime
 from urllib.request import Request, urlopen
 from urllib.parse import urlencode, urlparse, urljoin
@@ -69,17 +70,27 @@ def index():
     v=[(t,x) for t,x in zip(a['timestamp'],a['indicators']['quote'][0]['close']) if x is not None]
     return {'change':(v[-1][1]/v[-2][1]-1)*100,'date':v[-1][0]}
 def audio():
-    candidates=['https://omny.fm/shows/newsbulletin/playlists/podcast/rss','https://omny.fm/shows/newsbulletin/rss']
-    try:
-        page=fetch('https://omny.fm/shows/newsbulletin').decode('utf-8','replace')
-        candidates.extend(html.unescape(x) for x in re.findall(r'https://(?:www\\.)?omny\\.fm/[^"<> ]+/rss',page))
-    except Exception: pass
-    for u in dict.fromkeys(candidates):
+    israel=ZoneInfo('Asia/Jerusalem')
+    now=datetime.now(israel)
+    target=now.replace(minute=0,second=0,microsecond=0)
+    candidates=['https://omny.fm/shows/newsbulletin/playlists/podcast.rss','https://omny.fm/shows/newsbulletin/playlists/podcast/rss']
+    for u in candidates:
         try:
             rows=feed(u,'גל״צ')
-            return max((x for x in rows if x['audio'] and x['date']),key=lambda x:x['date'])
+            editions=[]
+            for x in rows:
+                m=re.search(r'(\d{1,2}):00',x['title'])
+                if not m or not x['audio'] or not x['date']: continue
+                published=datetime.fromtimestamp(x['date'],israel)
+                hour=int(m.group(1))
+                if hour>23: continue
+                edition=published.replace(hour=hour,minute=0,second=0,microsecond=0)
+                if edition>published+timedelta(minutes=5): edition-=timedelta(days=1)
+                if edition<=target and target-edition<=timedelta(hours=3):
+                    editions.append(dict(x,edition=edition.timestamp()))
+            if editions:return max(editions,key=lambda x:x['edition'])
         except Exception: pass
-    raise ValueError('No playable bulletin RSS enclosure')
+    raise ValueError('No recent playable hourly bulletin')
 class CartoonPage(HTMLParser):
     def __init__(self):
         super().__init__(); self.images=[]; self.meta={}; self.links=[]
