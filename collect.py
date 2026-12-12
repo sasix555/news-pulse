@@ -444,7 +444,7 @@ def fintech_source(n,u,q):
                 # Prefer section links over generic feed shortcuts.
                 found=linked_articles(n,endpoint)
             for x in found:
-                if x.get('date') and 0<=time.time()-x['date']<=604800 and same_site(x['url'],u) and fintech_relevant(x):
+                if x.get('date') and 0<=time.time()-x['date']<=604800 and same_site(x['url'],u) and (n=='גיקטיים' or fintech_relevant(x)):
                     rows[x['url'].split('#')[0]]=x
         except Exception as e:errors.append(str(e))
     if rows:return sorted(rows.values(),key=lambda x:x['date'],reverse=True),'publisher fintech/technology feeds and sections'
@@ -559,7 +559,7 @@ def category(n,u,q,cat):
         if re.search(r'תוכן ממומן|בשיתוף|תוכן שיווקי|פרסומת|sponsored',t,re.I):continue
         if cat=='economy' and not economy_relevant(x):continue
         if cat=='tech' and not tech_relevant(x):continue
-        if cat=='fintech' and not fintech_relevant(x):continue
+        if cat=='fintech' and n!='גיקטיים' and not fintech_relevant(x):continue
         if cat=='deals' and not DEAL_RE.search(t):continue
         if cat=='cartoons' and not x.get('image'):continue
         out.append(x)
