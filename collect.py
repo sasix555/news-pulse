@@ -95,7 +95,7 @@ def source(n,direct,q):
                 if rows:return [x for x in rows if same_site(x['url'],direct)],'direct discovered RSS'
             except Exception:pass
     raise ValueError('No dated public feed or structured entries found')
-AGES={'news':12,'economy':24,'fintech':48,'tech':10,'deals':48,'cartoons':72}
+AGES={'news':12,'economy':168,'fintech':168,'tech':168,'deals':168,'cartoons':168}
 def flash_item(n,title,link,stamp):
     return dict(title=title,source=n,feed=n,url=link,date=stamp,image='',audio='',summary='')
 def decode_page(b):
@@ -191,7 +191,7 @@ def category(n,u,q,cat):
         if cat=='deals' and not re.search(r'מבצע|הנח[הת]|הטב[הת]|קופון|מחיר מיוחד|% הנחה',t):continue
         if cat=='cartoons' and (not x['image'] or not re.search(r'קריקטור|cartoon',x['title'],re.I)):continue
         out.append(x)
-    return sorted(out,key=lambda x:x['date'],reverse=True)[:{'news':6,'economy':5,'cartoons':1}.get(cat,40)],method
+    return sorted(out,key=lambda x:x['date'],reverse=True)[:40 if cat!='news' else 6],method
 def fx(): return js('https://www.boi.org.il/PublicApi/GetExchangeRates')['exchangeRates']
 def prime(): return float(js('https://www.boi.org.il/PublicApi/GetInterest')['currentInterest'])+1.5
 def index(symbol='%5ETA125.TA'):
