@@ -32,7 +32,7 @@ def feed(url,name):
     return out[:40]
 # Direct public sources only; no Google News fallback.
 SOURCES={
-'news':[('ynet','https://www.ynet.co.il/Integration/StoryRss1854.xml',''),('כאן 11','https://www.kan.org.il/newsflash/',''),('רוטר','https://rotter.net/news/news.php',''),('N12','https://www.mako.co.il/news-dailynews','צ׳אט הכתבים')],
+'news':[('ynet','https://www.ynet.co.il/Integration/StoryRss1854.xml',''),('כאן 11','https://www.kan.org.il/newsflash/',''),('רוטר','https://rotter.net/news/news.php',''),('N12','https://www.mako.co.il/news-dailynews','')],
 'economy':[('כלכליסט','https://www.calcalist.co.il/',''),('דה מרקר','https://www.themarker.com/',''),('גלובס','https://www.globes.co.il/','')],
 'fintech':[(n,u,'') for n,u in [('כלכליסט','https://www.calcalist.co.il/'),('גלובס','https://www.globes.co.il/'),('דה מרקר','https://www.themarker.com/'),('ביזפורטל','https://www.bizportal.co.il/'),('FUNDER','https://www.funder.co.il/'),('גיקטיים','https://www.geektime.co.il/feed/'),('בנק ישראל','https://www.boi.org.il/'),('ישראכרט','https://www.isracard.co.il/'),('MAX','https://www.max.co.il/'),('כאל','https://www.cal-online.co.il/')]],
 'tech':[(n,u,'') for n,u in [('גיקטיים','https://www.geektime.co.il/feed/'),('TGspot','https://www.tgspot.co.il/feed/'),('TechCrunch','https://techcrunch.com/feed/'),('The Verge','https://www.theverge.com/rss/index.xml'),('OpenAI','https://openai.com/news/rss.xml'),('Anthropic','https://www.anthropic.com/news'),('Google AI','https://blog.google/technology/ai/rss/'),('Microsoft','https://blogs.microsoft.com/feed/'),('Apple','https://www.apple.com/newsroom/rss-feed.rss')]],
@@ -179,7 +179,7 @@ def n12_flash(u):
 def category(n,u,q,cat):
     if cat=='news' and n=='רוטר':rows,method=rotter_flash(u)
     elif cat=='news' and n=='כאן 11':rows,method=kan_flash(u)
-    elif cat=='news' and n=='N12':rows,method=n12_flash(u)
+    elif cat=='news' and n=='N12':rows,method=source(n,u,'')
     else:rows,method=source(n,u,q)
     now=time.time()
     out=[]
