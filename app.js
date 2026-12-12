@@ -72,3 +72,26 @@ async function refreshAudio(){try{let endpoint=settings.backend?settings.backend
 async function playLatest(){let old=$('bulletinPlayer');if(old&&!old.paused){old.pause();return}await refreshAudio();let player=$('bulletinPlayer');if(player){$('audioError').textContent='';player.play().catch(()=>{$('audioError').textContent='לא ניתן לנגן את ההקלטה כרגע'})}}
 setInterval(()=>{if(settings.auto&&!document.hidden&&!editing)refreshAudio()},60000);
 render();tickClock();setInterval(tickClock,1000);update();setInterval(()=>{if(settings.auto&&!document.hidden&&!editing)update()},120000);
+/* Direct i24 stream supplied by the user. Keep playback independent of news refresh. */
+const i24Stream='https://i24newshebrew-cdn.encoders.immergo.tv/2/streamPlaylist.m3u8';
+let i24Hls=null,i24RetryTimer=null,i24Attempts=0;
+function connectI24(){
+ const v=$('i24Player'),status=$('i24Status');if(!v||!status)return;
+ clearTimeout(i24RetryTimer);if(i24Hls){i24Hls.destroy();i24Hls=null}
+ v.pause();v.removeAttribute('src');v.load();status.textContent='מתחבר לשידור החי…';
+ const play=()=>v.play().catch(()=>{status.textContent='לחץ על הפעלה לצפייה'});
+ if(v.canPlayType('application/vnd.apple.mpegurl')){v.src=i24Stream;play()}
+ else if(window.Hls&&window.Hls.isSupported()){
+ const h=new window.Hls({liveSyncDurationCount:3,enableWorker:true});i24Hls=h;
+ h.on(window.Hls.Events.MEDIA_ATTACHED,()=>h.loadSource(i24Stream));
+ h.on(window.Hls.Events.MANIFEST_PARSED,play);
+ h.on(window.Hls.Events.ERROR,(_,e)=>{if(!e.fatal||i24Hls!==h)return;status.textContent='השידור אינו זמין כרגע';h.destroy();i24Hls=null;if(i24Attempts++<3)i24RetryTimer=setTimeout(connectI24,5000*i24Attempts)});
+ h.attachMedia(v);
+ }else status.textContent='הדפדפן אינו תומך בנגן HLS או שהספרייה לא נטענה';
+}
+if($('i24Player')){
+ $('i24Player').addEventListener('playing',()=>{i24Attempts=0;$('i24Status').textContent='שידור חי'});
+ $('i24Player').addEventListener('error',()=>{$('i24Status').textContent='לא ניתן לנגן את השידור כרגע'});
+ $('i24Retry').onclick=()=>{i24Attempts=0;connectI24()};
+ connectI24();
+}
