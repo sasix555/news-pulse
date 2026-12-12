@@ -313,10 +313,24 @@ def economy_relevant(x):
     # A generic article mentioning money once is not enough.
     return len(set(m.group(0) for m in ECONOMY_CORE.finditer(summary)))>=2
 
+def bizportal_source():
+    # Public publisher category pages; no third-party news aggregation.
+    endpoints=['https://www.bizportal.co.il/capitalmarket/','https://www.bizportal.co.il/todays_headlines','https://www.bizportal.co.il/']
+    rows={};errors=[]
+    for endpoint in endpoints:
+        try:
+            found,method=source('ביזפורטל',endpoint,'')
+            for x in found:
+                if x.get('date') and same_site(x['url'],endpoint):rows[x['url']]=x
+        except Exception as e:errors.append(str(e))
+    if rows:return sorted(rows.values(),key=lambda x:x['date'],reverse=True),'Bizportal public category pages'
+    raise ValueError('Bizportal public pages unavailable: '+'; '.join(errors))
+
 def category(n,u,q,cat):
     if cat=='news' and n=='רוטר':rows,method=rotter_flash(u)
     elif cat=='news' and n=='כאן 11':rows,method=kan_flash(u)
     elif cat=='news' and n=='N12':rows,method=n12_daily(u)
+    elif n=='ביזפורטל' and cat in ('economy','fintech'):rows,method=bizportal_source()
     elif cat=='cartoons':rows,method=cartoons(n,u,q)
     else:rows,method=source(n,u,q)
     now=time.time()
