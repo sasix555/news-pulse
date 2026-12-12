@@ -617,25 +617,44 @@ def work_chronicles():
     if not rows:raise ValueError('Work Chronicles: no dated public comic image in RSS')
     return [max(rows,key=lambda x:x['date'])],'Work Chronicles public comic RSS'
 def israel_hayom_cartoon_fallback(direct):
-    # Dedicated gallery may be rendered client-side. Discover dated cartoon
-    # articles from publisher-owned public feeds and the opinion section.
-    rows=[]
-    for endpoint in ('https://www.israelhayom.co.il/rss.xml','https://www.israelhayom.co.il/opinions'):
+    # Publisher uses /caricature/DD-MM-YYYY for individual daily cartoons.
+    # Probe recent dates in descending batches; validate the actual article
+    # title and date, since missing pages may redirect to a generic gallery.
+    today=datetime.now(ZoneInfo('Asia/Jerusalem')).date()
+    def dated_page(day):
+        link='https://www.israelhayom.co.il/caricature/'+day.strftime('%d-%m-%Y')
         try:
-            found,_=source('ישראל היום',endpoint,'')
-            for x in found:
-                if not re.search(r'קריקטור',x.get('title',''),re.I) or not x.get('date'):continue
-                if not x.get('image'):
-                    p=CartoonPage();p.feed(decode_page(fetch(x['url'])))
-                    x['image']=safe(p.images[0][0] if p.images else p.meta.get('og:image',''))
-                if x.get('image'):rows.append(x)
-        except Exception:pass
-    if not rows:raise ValueError('Israel Hayom: dated cartoon image unavailable in public gallery and fallback')
-    return [max(rows,key=lambda x:x['date'])],'Israel Hayom publisher cartoon article fallback'
+            raw=decode_page(fetch(link))
+            p=CartoonPage();p.feed(raw)
+            title=clean(p.meta.get('og:title') or '')
+            if not title:
+                m=re.search(r'<title\b[^>]*>(.*?)</title>',raw,re.I|re.S)
+                title=clean(m.group(1)) if m else ''
+            if not re.search(r'קריקטור',title):return None
+            dates=re.findall(r'(?<!\d)(\d{1,2})[./-](\d{1,2})[./-](\d{4})(?!\d)',title)
+            valid=False
+            for d,m,y in dates:
+                try:valid=valid or datetime(int(y),int(m),int(d)).date()==day
+                except ValueError:pass
+            if not valid:return None
+            im=next((safe(urljoin(link,x)) for x,alt in p.images if x and not re.search(r'logo|placeholder|avatar',x,re.I)), '')
+            if not im:im=safe(urljoin(link,p.meta.get('og:image',''))) if p.meta.get('og:image') else ''
+            if not im or re.search(r'logo|placeholder|avatar|default[-_]?image',im,re.I):return None
+            stamp=datetime(day.year,day.month,day.day,tzinfo=ZoneInfo('Asia/Jerusalem')).timestamp()
+            row=flash_item('ישראל היום',title,link,stamp);row['image']=im
+            return row
+        except Exception:return None
+    for offset in range(0,14,4):
+        days=[today-timedelta(days=i) for i in range(offset,min(offset+4,14))]
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            found=[x for x in pool.map(dated_page,days) if x]
+        if found:return [max(found,key=lambda x:x['date'])],'Israel Hayom dated daily cartoon pages'
+    raise ValueError('Israel Hayom: no validated dated cartoon image in last 14 days')
 
 def cartoons(n,direct,q):
     if n=='xkcd':return xkcd_cartoon()
     if n=='Work Chronicles':return work_chronicles()
+    if n=='ישראל היום':return israel_hayom_cartoon_fallback(direct)
     # Only the publisher's dedicated cartoon section and explicitly identified cartoons.
     try:raw=decode_page(fetch(direct))
     except Exception:
