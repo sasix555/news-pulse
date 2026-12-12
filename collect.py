@@ -59,7 +59,16 @@ def same_site(a,b):
     def host(u):return (urlparse(u).hostname or '').lower().removeprefix('www.')
     x,y=host(a),host(b)
     return bool(x and y and (x==y or x.endswith('.'+y) or y.endswith('.'+x)))
+DIRECT_FEEDS={
+'כלכליסט':['https://www.calcalist.co.il/GeneralRSS/0,16335,L-8,00.xml','https://www.calcalist.co.il/GeneralRSS/0,16335,L-2,00.xml'],
+'דה מרקר':['https://www.themarker.com/srv/tm-all-articles'],
+'הארץ':['https://www.haaretz.co.il/srv/htz---all-articles']}
 def source(n,direct,q):
+    for endpoint in DIRECT_FEEDS.get(n,[]):
+        try:
+            rows=[x for x in feed(endpoint,n) if same_site(x['url'],direct)]
+            if rows:return rows,'publisher RSS'
+        except Exception:pass
     try:
         rows=feed(direct,n)
         if rows:return [x for x in rows if same_site(x['url'],direct)],'direct RSS'
@@ -157,7 +166,7 @@ def kan_flash(u):
         href=re.search(r'<a\b[^>]*href=["\']([^"\']+)["\']',block,re.I)
         link=safe(urljoin(u,html.unescape(href.group(1)))) if href else u
         out.append(flash_item('כאן 11',title,link or u,d.timestamp()))
-    if not out:raise ValueError('Kan endpoint returned no recognizable dated headlines')
+    if not out:raise ValueError('Kan endpoint returned no recognizable dated headlines; inspect actual response selectors')
     return out,'Kan newsflash endpoint'
 def n12_flash(u):
     # Only explicit chat data, never general news articles or unofficial channels.
@@ -176,10 +185,41 @@ def n12_flash(u):
                     if ts and len(clean(title))>10:out.append(flash_item('N12',clean(title),u,ts))
     if not out:raise ValueError('N12 reporters chat not exposed in public HTML; dynamic endpoint needed')
     return out,'N12 explicit embedded chat data'
+def n12_daily(u):
+    # Discover article URLs on the requested page, then use each article's own published metadata.
+    page=decode_page(fetch(u))
+    links=[]
+    for href in re.findall(r'<a\b[^>]*href=["\']([^"\']+)["\']',page,re.I):
+        link=urljoin(u,html.unescape(href)).split('?')[0].split('#')[0]
+        if same_site(link,u) and re.search(r'/Article-[\w-]+\.htm',link,re.I) and link not in links:links.append(link)
+    def article_link(link):
+        try:
+            p=CartoonPage();p.feed(decode_page(fetch(link)))
+            m=p.meta
+            stamp=date(m.get('article:published_time') or m.get('datePublished') or '')
+            title=clean(m.get('og:title') or '')
+            if not stamp or not title:
+                obj=PublicPage();obj.feed(decode_page(fetch(link)))
+                for raw in obj.scripts:
+                    try:
+                        for x in walk(json.loads(raw)):
+                            if x.get('headline') and x.get('datePublished'):
+                                stamp=date(x['datePublished']);title=clean(x['headline']);break
+                    except Exception:pass
+                    if stamp and title:break
+            if stamp and title:
+                row=flash_item('N12',title,link,stamp)
+                row['summary']=clean(m.get('og:description') or m.get('description') or '')[:240]
+                return row
+        except Exception:pass
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        rows=[x for x in pool.map(article_link,links[:24]) if x]
+    if rows:return rows,'N12 daily page article metadata'
+    return source('N12',u,'')
 def category(n,u,q,cat):
     if cat=='news' and n=='רוטר':rows,method=rotter_flash(u)
     elif cat=='news' and n=='כאן 11':rows,method=kan_flash(u)
-    elif cat=='news' and n=='N12':rows,method=source(n,u,'')
+    elif cat=='news' and n=='N12':rows,method=n12_daily(u)
     else:rows,method=source(n,u,q)
     now=time.time()
     out=[]
@@ -263,7 +303,10 @@ def main():
     tasks.update({'metrics|fx':fx,'metrics|prime':prime,'metrics|index':index,'audio|גל״צ':audio})
     def run(pair):
         k,f=pair
-        try: return k,dict(value=f(),ok=True,updated=time.time())
+        try:
+            value=f()
+            count=len(value[0]) if isinstance(value,tuple) and isinstance(value[0],list) else None
+            return k,dict(value=value,ok=True,updated=time.time(),count=count,method=value[1] if count is not None else None)
         except Exception as e:return k,dict(value=None,ok=False,updated=None,error=str(e)[:160])
     with ThreadPoolExecutor(max_workers=12) as pool: print(json.dumps(dict(pool.map(run,tasks.items())),ensure_ascii=False))
 if __name__=='__main__': main()
