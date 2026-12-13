@@ -351,7 +351,7 @@ def linked_articles(n,u,cartoon=False):
     for href in p.links:
         link=urljoin(u,href).split('#')[0]
         if not same_site(link,u) or link==u or link in links:continue
-        if re.search(r'/article/|/Article-|/ty-article|[?&]did=|/Article/|/news/[^/]+/[^/]+|/opinions/[^/]+|/caricatur',link,re.I) or (n=='גיקטיים' and re.fullmatch(r'/[a-z0-9]+(?:-[a-z0-9]+){2,}/?',urlparse(link).path,re.I)):links.append(link)
+        if re.search(r'/article/|/Article-|/ty-article|[?&]did=|/Article/|/news/[^/]+/[^/]+|/opinions/[^/]+|/caricatur',link,re.I) or (n=='גיקטיים' and re.fullmatch(r'/[a-z0-9]+(?:-[a-z0-9]+)+/?',urlparse(link).path,re.I)):links.append(link)
     def one(link):
         try:
             raw=decode_page(fetch(link));p=CartoonPage();p.feed(raw);m=p.meta
@@ -462,7 +462,31 @@ def fintech_relevant(x):
     if FINTECH_NOISE.search(link):return False
     if FINTECH_RE.search(title):return True
     return len(set(m.group(0).lower() for m in FINTECH_RE.finditer(summary)))>=2
+def geektime_source(n,u,q):
+    rows={};errors=[];now=time.time()
+    def add(items):
+        for x in items:
+            if x.get('date') and 0<=now-x['date']<=604800 and same_site(x.get('url',''),u):
+                rows[x['url'].split('#')[0]]=x
+    for endpoint in ('https://www.geektime.co.il/rss/','https://www.geektime.co.il/feed/','https://www.geektime.co.il/?feed=rss2'):
+        try:add(feed(endpoint,n))
+        except Exception as e:errors.append(str(e))
+    try:
+        posts=js('https://www.geektime.co.il/wp-json/wp/v2/posts?per_page=20&_fields=link,date_gmt,title,excerpt')
+        for post in posts:
+            stamp=date(post['date_gmt']+'Z')
+            row=flash_item(n,clean(post['title']['rendered']),post['link'],stamp)
+            row['summary']=clean(post.get('excerpt',{}).get('rendered',''))[:240]
+            add([row])
+    except Exception as e:errors.append(str(e))
+    if len(rows)<8:
+        try:add(linked_articles(n,'https://www.geektime.co.il/'))
+        except Exception as e:errors.append(str(e))
+    if not rows:raise ValueError('Geektime: no dated items in last 7 days; '+'; '.join(errors))
+    return sorted(rows.values(),key=lambda x:x['date'],reverse=True),'Geektime direct RSS / public posts / homepage'
+
 def fintech_source(n,u,q):
+    if n=='גיקטיים':return geektime_source(n,u,q)
     # Merge publisher-owned feeds and relevant sections, preserving dates and links.
     candidates={
         'אנשים ומחשבים':['https://www.pc.co.il/feed/','https://www.pc.co.il/'],
@@ -611,27 +635,26 @@ def index(symbol='%5ETA125.TA'):
     v=[(t,x) for t,x in zip(a['timestamp'],a['indicators']['quote'][0]['close']) if x is not None]
     return {'value':v[-1][1],'change':(v[-1][1]/v[-2][1]-1)*100,'date':v[-1][0]}
 def audio():
-    israel=ZoneInfo('Asia/Jerusalem')
-    now=datetime.now(israel)
+    israel=ZoneInfo('Asia/Jerusalem');now=datetime.now(israel)
     target=now.replace(minute=0,second=0,microsecond=0)
     candidates=['https://omny.fm/shows/newsbulletin/playlists/podcast.rss','https://omny.fm/shows/newsbulletin/playlists/podcast/rss']
+    editions=[];errors=[]
     for u in candidates:
         try:
-            rows=feed(u,'גל״צ')
-            editions=[]
+            rows=feed(u+'?t='+str(int(time.time()//60)), 'גל״צ')
             for x in rows:
-                m=re.search(r'(\d{1,2}):00',x['title'])
-                if not m or not x['audio'] or not x['date']: continue
+                m=re.search(r'(?<!\d)(\d{1,2})[:.]00(?!\d)',x['title'])
+                if not m or not x['audio'] or not x['date']:continue
                 published=datetime.fromtimestamp(x['date'],israel)
                 hour=int(m.group(1))
-                if hour>23: continue
+                if hour>23 or published>now+timedelta(minutes=5):continue
                 edition=published.replace(hour=hour,minute=0,second=0,microsecond=0)
-                if edition>published+timedelta(minutes=5): edition-=timedelta(days=1)
+                if edition>published+timedelta(minutes=5):edition-=timedelta(days=1)
                 if edition<=target and target-edition<=timedelta(hours=3):
                     editions.append(dict(x,edition=edition.timestamp()))
-            if editions:return max(editions,key=lambda x:x['edition'])
-        except Exception: pass
-    raise ValueError('No recent playable hourly bulletin')
+        except Exception as e:errors.append(str(e))
+    if editions:return max(editions,key=lambda x:(x['edition'],x['date']))
+    raise ValueError('No recent playable hourly bulletin; '+'; '.join(errors))
 class CartoonPage(HTMLParser):
     def __init__(self):
         super().__init__(); self.images=[]; self.meta={}; self.links=[]
