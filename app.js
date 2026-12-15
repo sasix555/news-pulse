@@ -155,22 +155,43 @@ function tabLayout(){
 function customTabLayout(){return tabMode()&&(editing||!!settings.layout?.[tabLayoutKey()])}
 function layout(){if(tabMode())return tabLayout();const base=defaultLayout(),stored=settings.layout?.dashboard||{};for(const id of layoutIds){const r=stored[id];if(r&&['x','y','w','h'].every(k=>Number.isInteger(r[k]))&&r.x>=0&&r.y>=0&&r.y<300&&r.w>=3&&r.x+r.w<=12&&r.h>=3&&r.h<=30)base[id]=r}let bottom=Math.max(...layoutIds.filter(id=>!id.startsWith('live')).map(id=>base[id].y+base[id].h));for(const id of ['live12','live24','live11','live13'])if(stored[id])bottom=Math.max(bottom,base[id].y+base[id].h);for(const pair of [['live12','live24'],['live11','live13']]){let added=false;for(const id of pair)if(!stored[id]){base[id].y=bottom;added=true}if(added)bottom+=13;}return base}
 function panels(){return Array.from(document.querySelectorAll('main section'))}
+
+function orientationKey(){return tabMode()?tabLayoutKey():'dashboard'}
+function panelOrientation(id){
+    const v=settings.panelOrientations?.[orientationKey()]?.[id];
+    return v==='horizontal'||v==='vertical'?v:'';
+}
+function currentOrientation(id){
+    return panelOrientation(id)||(id==='deals'||id==='cartoons'||id.startsWith('live')?'horizontal':'vertical')
+}
+function orientationControl(id){
+    const horizontal=currentOrientation(id)==='horizontal',next=horizontal?'אנכית':'אופקית';
+    return '<button type="button" class="panelOrientation" data-panel-orientation="'+id+'" title="מעבר לפריסה '+next+'" aria-label="מעבר לפריסה '+next+'" aria-pressed="'+horizontal+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/>'+(horizontal?'<path d="M3 12h18M9 3v9M15 3v9M9 12v9M15 12v9"/>':'<path d="M12 3v18M3 9h9M3 15h9M12 9h9M12 15h9"/>')+'</svg></button>'
+}
+document.addEventListener('click',e=>{
+    const b=e.target.closest('button[data-panel-orientation]');if(!editing||!b)return;
+    const id=b.dataset.panelOrientation;if(!layoutIds.includes(id))return;
+    const key=orientationKey();settings.panelOrientations??={};settings.panelOrientations[key]??={};
+    settings.panelOrientations[key][id]=currentOrientation(id)==='horizontal'?'vertical':'horizontal';
+    store('np-settings',settings);applyLayout();
+    document.querySelector('button[data-panel-orientation="'+id+'"]')?.focus()
+});
 function applyLayout(){
     const p=layout(),main=document.querySelector('main'),tabs=tabMode(),active=activeTab();
     syncViewControls();main.classList.toggle('editing',editing);main.classList.toggle('customTabLayout',customTabLayout());
     const groups={news:['news','live12','live24','live11','live13'],economy:['economy','fintech','tech'],deals:['deals'],cartoons:['cartoons']};
     panels().forEach((el,i)=>{
         const id=el.id==='live11Panel'?'live11':el.id==='live13Panel'?'live13':el.id==='live12Panel'?'live12':el.id==='live24Panel'?'live24':i===0?'news':sections[i-1][0],r=p[id]||defaultLayout()[id];
-        el.dataset.panel=id;el.hidden=tabs&&!groups[active].includes(id);el.style.setProperty('--reading-size',areaFont(id)+'px');
-        el.querySelector('.panelFontControls')?.remove();el.querySelector('.resizeGrip')?.remove();
+        el.dataset.panel=id;el.dataset.orientation=panelOrientation(id);el.hidden=tabs&&!groups[active].includes(id);el.style.setProperty('--reading-size',areaFont(id)+'px');
+        el.querySelector('.panelFontControls')?.remove();el.querySelector('.panelOrientation')?.remove();el.querySelector('.resizeGrip')?.remove();
         if(tabs&&!customTabLayout()){el.style.removeProperty('grid-column');el.style.removeProperty('grid-row')}
         else {el.style.gridColumn=(r.x+1)+' / span '+r.w;el.style.gridRow=(r.y+1)+' / span '+r.h;
-        if(editing&&!el.hidden){el.querySelector('.head').insertAdjacentHTML('beforeend',panelFontControls(id));let grip=document.createElement('button');grip.className='resizeGrip';grip.textContent='↙';grip.title='שינוי גודל';el.append(grip)}}
+        if(editing&&!el.hidden){el.querySelector('.head').insertAdjacentHTML('beforeend',orientationControl(id)+panelFontControls(id));let grip=document.createElement('button');grip.className='resizeGrip';grip.textContent='↙';grip.title='שינוי גודל';el.append(grip)}}
     })
 }
 function saveLayout(p){settings.layout??={};settings.layout[tabMode()?tabLayoutKey():'dashboard']=p;store('np-settings',settings)}
 function edit(on){if(on&&tabMode()&&!settings.layout?.[tabLayoutKey()]){saveLayout(defaultTabLayout())}editing=on;if($('wrapHeader'))$('wrapHeader').textContent=settings.headerWrap?'מדדים פיננסיים בשורה אחת':'מדדים פיננסיים בשתי שורות';document.body.classList.toggle('layoutMode',on);document.getElementById('layoutBar').hidden=!on;applyLayout();headerCards()}
-document.addEventListener('click',e=>{if(e.target.id==='editLayout'){$('modal').close();edit(true)}if(e.target.id==='finishLayout')edit(false);if(e.target.id==='resetLayout'){if(tabMode()){delete settings.layout?.[tabLayoutKey()];store('np-settings',settings);edit(false);return}saveLayout(defaultLayout());settings.headerOrder=[...headerIds];settings.headerSizes={};settings.clockFonts={};settings.headerWrap=false;store('np-settings',settings);applyLayout();headerCards()}if(e.target.id==='playLatest'){playLatest()}});
+document.addEventListener('click',e=>{if(e.target.id==='editLayout'){$('modal').close();edit(true)}if(e.target.id==='finishLayout')edit(false);if(e.target.id==='resetLayout'){if(tabMode()){delete settings.layout?.[tabLayoutKey()];delete settings.panelOrientations?.[tabLayoutKey()];store('np-settings',settings);edit(false);return}saveLayout(defaultLayout());delete settings.panelOrientations?.dashboard;settings.headerOrder=[...headerIds];settings.headerSizes={};settings.clockFonts={};settings.headerWrap=false;store('np-settings',settings);applyLayout();headerCards()}if(e.target.id==='playLatest'){playLatest()}});
 document.addEventListener('click',e=>{const b=e.target.closest('button[data-shift]');if(!b||!editing)return;let a=headerOrder(),i=a.indexOf(b.dataset.id),j=i+Number(b.dataset.shift);if(settings.headerWrap){const group=a.filter(id=>['ness','tel','clock'].includes(id)===['ness','tel','clock'].includes(b.dataset.id));const target=group[group.indexOf(b.dataset.id)+Number(b.dataset.shift)];j=target?a.indexOf(target):-1}if(i<0||j<0||j>=a.length)return;[a[i],a[j]]=[a[j],a[i]];settings.headerOrder=a;store('np-settings',settings);headerCards()});
 document.addEventListener('click',e=>{if(!editing)return;const b=e.target.closest('button[data-resize-tile]');if(b){const id=b.dataset.id,old=headerSize(id)||(id==='clock'?230:['ness','tel'].includes(id)?214:112);settings.headerSizes??={};settings.headerSizes[id]=Math.max(['ness','tel','clock'].includes(id)?150:90,Math.min(400,old+Number(b.dataset.resizeTile)));store('np-settings',settings);headerCards()}if(e.target.id==='wrapHeader'){settings.headerWrap=!settings.headerWrap;store('np-settings',settings);headerCards();e.target.textContent=settings.headerWrap?'מדדים פיננסיים בשורה אחת':'מדדים פיננסיים בשתי שורות'}});
 document.addEventListener('click',e=>{const b=e.target.closest('button[data-clock-font]');if(!editing||!b)return;const k=b.dataset.clockFont;if(!['date','time'].includes(k))return;const [min,max]=k==='date'?[10,32]:[18,64];settings.clockFonts??={};settings.clockFonts[k]=Math.max(min,Math.min(max,clockFont(k)+Number(b.dataset.delta)*(k==='time'?2:1)));store('np-settings',settings);headerCards()});
