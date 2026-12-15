@@ -106,7 +106,7 @@ def source(n,direct,q):
                 if rows:return [x for x in rows if same_site(x['url'],direct)],'direct discovered RSS'
             except Exception:pass
     return linked_articles(n,direct),'direct article metadata'
-AGES={'news':168,'economy':720,'fintech':168,'tech':168,'deals':168,'cartoons':168}
+AGES={'news':168,'economy':720,'fintech':720,'tech':168,'deals':168,'cartoons':168}
 def flash_item(n,title,link,stamp):
     return dict(title=title,source=n,feed=n,url=link,date=stamp,image='',audio='',summary='')
 def decode_page(b):
@@ -469,9 +469,9 @@ def geektime_source(n,u,q):
     rows={};errors=[];now=time.time()
     def add(items):
         for x in items:
-            if x.get('date') and 0<=now-x['date']<=604800 and same_site(x.get('url',''),u):
+            if x.get('date') and 0<=now-x['date']<=2592000 and same_site(x.get('url',''),u):
                 rows[x['url'].split('#')[0]]=x
-    for endpoint in ('https://www.geektime.co.il/rss/','https://www.geektime.co.il/feed/','https://www.geektime.co.il/?feed=rss2'):
+    for endpoint in ('https://www.geektime.co.il/rss/','https://www.geektime.co.il/feed/','https://www.geektime.co.il/?feed=rss2','https://feeds.feedburner.com/newsgeekfeed'):
         try:add(feed(endpoint,n))
         except Exception as e:errors.append(str(e))
     try:
@@ -482,10 +482,10 @@ def geektime_source(n,u,q):
             row['summary']=clean(post.get('excerpt',{}).get('rendered',''))[:240]
             add([row])
     except Exception as e:errors.append(str(e))
-    if len(rows)<8:
+    if len(rows)<8 or not any(now-x['date']<=604800 for x in rows.values()):
         try:add(linked_articles(n,'https://www.geektime.co.il/'))
         except Exception as e:errors.append(str(e))
-    if not rows:raise ValueError('Geektime: no dated items in last 7 days; '+'; '.join(errors))
+    if not rows:raise ValueError('Geektime: no dated items in last 30 days; '+'; '.join(errors))
     return sorted(rows.values(),key=lambda x:x['date'],reverse=True),'Geektime direct RSS / public posts / homepage'
 
 def fintech_source(n,u,q):
@@ -506,7 +506,7 @@ def fintech_source(n,u,q):
                 # Prefer section links over generic feed shortcuts.
                 found=linked_articles(n,endpoint)
             for x in found:
-                if x.get('date') and 0<=time.time()-x['date']<=604800 and same_site(x['url'],u) and (n=='גיקטיים' or fintech_relevant(x)):
+                if x.get('date') and 0<=time.time()-x['date']<=2592000 and same_site(x['url'],u) and (n=='גיקטיים' or fintech_relevant(x)):
                     rows[x['url'].split('#')[0]]=x
         except Exception as e:errors.append(str(e))
     if rows:return sorted(rows.values(),key=lambda x:x['date'],reverse=True),'publisher fintech/technology feeds and sections'
@@ -618,7 +618,7 @@ def category(n,u,q,cat):
     for x in rows:
         if not x['date'] or x['date']>now or (cat not in ('deals','cartoons') and now-x['date']>AGES[cat]*3600):continue
         t=x['title']+' '+x.get('summary','')
-        if re.search(r'תוכן ממומן|בשיתוף|תוכן שיווקי|פרסומת|sponsored',t,re.I):continue
+        if re.search(r'תוכן ממומן|בשיתוף|תוכן שיווקי|פרסומת|sponsored',x['title'] if n=='גיקטיים' else t,re.I):continue
         if cat=='economy' and not economy_relevant(x):continue
         if cat=='tech' and not tech_relevant(x):continue
         if cat=='fintech' and n!='גיקטיים' and not fintech_relevant(x):continue
