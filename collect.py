@@ -18,6 +18,48 @@ def date(s):
         try: d=datetime.fromisoformat(s.replace('Z','+00:00'))
         except Exception: return None
     return d.replace(tzinfo=d.tzinfo or timezone.utc).timestamp()
+def article_image(value,base):
+    if isinstance(value,list):
+        return next((im for v in value if (im:=article_image(v,base))), '')
+    if isinstance(value,dict):
+        return article_image(value.get('url') or value.get('contentUrl') or value.get('@id') or '',base)
+    if not isinstance(value,str) or not value.strip():return ''
+    im=safe(urljoin(base,html.unescape(value.strip())))
+    if not im or re.search(r'(?:favicon|avatar|placeholder|tracking|spacer|default[-_]?image|(?:^|[/_-])logo(?:[/_.-]|$)|\.svg(?:\?|$))',urlparse(im).path,re.I):return ''
+    return im
+
+class ArticleImages(HTMLParser):
+    def __init__(self):
+        super().__init__();self.meta={};self.images=[]
+    def handle_starttag(self,tag,attrs):
+        a=dict(attrs)
+        if tag=='meta':
+            k=a.get('property') or a.get('name') or a.get('itemprop')
+            if k and a.get('content'):self.meta.setdefault(k.lower(),a['content'])
+        if tag=='img':
+            if any(str(a.get(k,'')) in ('0','1','2') for k in ('width','height')):return
+            src=a.get('data-src') or a.get('data-lazy-src') or a.get('src')
+            if src:self.images.append(src)
+
+def article_page_image(row):
+    if article_image(row.get('image'),row['url']):return row
+    try:
+        link=row['url'];raw=decode_page(fetch(link));p=ArticleImages();p.feed(raw)
+        im=article_image([p.meta.get(k,'') for k in ('og:image:secure_url','og:image','twitter:image','twitter:image:src','image')],link)
+        if not im:
+            ld=PublicPage();ld.feed(raw)
+            for script in ld.scripts:
+                try:
+                    for x in walk(json.loads(script)):
+                        if not any(t in str(x.get('@type','')) for t in ('NewsArticle','Article','BlogPosting')):continue
+                        im=article_image(x.get('image'),link)
+                        if im:break
+                except Exception:continue
+                if im:break
+        if im:return dict(row,image=im)
+    except Exception:pass
+    return row
+
 def feed(url,name):
     root=ET.fromstring(fetch(url)); out=[]
     for e in [e for e in root.iter() if e.tag.split('}')[-1] in ('item','entry')]:
@@ -26,6 +68,11 @@ def feed(url,name):
         link=get('link') or next((x.get('href','') for x in e if x.tag.split('}')[-1]=='link'),'')
         media=next((x.get('url','') for x in e.iter() if x.tag.split('}')[-1] in ('thumbnail','content','enclosure') and (x.get('medium')=='image' or x.get('type','').startswith('image/') or x.tag.endswith('thumbnail'))),'')
         audio=next((x.get('url','') for x in e if x.tag.endswith('enclosure') and x.get('type','').startswith('audio/')),'')
+        if name in ('כלכליסט','דה מרקר','גלובס','ביזפורטל','אנשים ומחשבים','גיקטיים','TGspot','HWzone','TechCrunch','The Verge'):
+            media=article_image(media,link or url)
+            if not media:
+                p=ArticleImages();p.feed(get('encoded') or get('description') or get('summary') or get('content'))
+                media=article_image(p.images,link or url)
         title=clean(get('title')); source=clean(get('source')) or name
         source_url=next((x.get('url','') for x in e if x.tag.split('}')[-1]=='source'),'')
         if title and safe(link): out.append(dict(title=title,source=source,source_url=source_url,url=link,date=date(get('pubDate') or get('published') or get('updated')),image=safe(media),audio=safe(audio),summary=clean(get('subtitle') or get('description') or get('summary'))[:240] if 'news.google.com' not in url else '',feed=name))
@@ -694,7 +741,12 @@ def category(n,u,q,cat):
         if cat=='deals' and not DEAL_RE.search(t):continue
         if cat=='cartoons' and not x.get('image'):continue
         out.append(x)
-    return sorted(out,key=lambda x:x['date'],reverse=True)[:40 if cat!='news' else 20],method
+    selected=sorted(out,key=lambda x:x['date'],reverse=True)[:40 if cat!='news' else 20]
+    if cat in ('economy','fintech','tech'):
+        # Bound additional requests to the most likely visible articles.
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            selected[:12]=list(pool.map(article_page_image,selected[:12]))
+    return selected,method
 def fx(): return js('https://www.boi.org.il/PublicApi/GetExchangeRates')['exchangeRates']
 def prime(): return float(js('https://www.boi.org.il/PublicApi/GetInterest')['currentInterest'])+1.5
 def inflation():
