@@ -656,6 +656,21 @@ def audio():
                 if edition<=target and target-edition<=timedelta(days=2):
                     editions.append(dict(x,edition=edition.timestamp()))
         except Exception as e:errors.append(str(e))
+    try:
+        clips=js('https://api.omny.fm/programs/newsbulletin/playlists/podcast/clips?pageSize=20').get('Clips',[])
+        for clip in clips:
+            title=clip.get('Title') or ''
+            m=re.search(r'(?<!\d)(\d{1,2})[:.]00(?!\d)',title)
+            stamp=date(clip.get('PublishedUtc') or '')
+            media=clip.get('AudioUrl') or (clip.get('MediaUrls') or {}).get('AudioUrl')
+            if not m or int(m[1])>23 or not stamp or not safe(media):continue
+            published=datetime.fromtimestamp(stamp,israel)
+            if published>now+timedelta(minutes=5):continue
+            edition=published.replace(hour=int(m[1]),minute=0,second=0,microsecond=0)
+            if edition>published+timedelta(minutes=5):edition-=timedelta(days=1)
+            if edition<=target and target-edition<=timedelta(days=2):
+                editions.append(dict(title=title,source='גל״צ',url=clip.get('PublishedUrl') or 'https://omny.fm/shows/newsbulletin',audio=media,date=stamp,edition=edition.timestamp()))
+    except Exception as e:errors.append(str(e))
     if editions:return max(editions,key=lambda x:(x['edition'],x['date']))
     raise ValueError('No recent playable hourly bulletin; '+'; '.join(errors))
 class CartoonPage(HTMLParser):
