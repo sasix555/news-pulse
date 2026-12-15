@@ -4,7 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '3,13,23,33,43,53 * * * *'
 permissions:
   contents: read
   pages: write
@@ -24,7 +24,36 @@ jobs:
       - run: |
           mkdir -p site
           cp index.html style.css app.js site/
+          python3 -m py_compile collect.py
+          node --check app.js
+          curl -fsSL --max-time 15 'https://sasix555.github.io/news-pulse/data.json' -o /tmp/previous-news.json || true
           python3 collect.py > site/data.json
+          python3 - <<'PY'
+          import json, time
+          from pathlib import Path
+          p = Path('site/data.json')
+          data = json.loads(p.read_text())
+          try:
+              old = json.loads(Path('/tmp/previous-news.json').read_text())
+          except (OSError, ValueError):
+              old = {}
+          def newest(k, v):
+              value = (v or {}).get('value')
+              if k.startswith('news|'):
+                  rows = value[0] if isinstance(value, list) and value and isinstance(value[0], list) else []
+                  return max((row.get('date', 0) or 0 for row in rows), default=0)
+              if isinstance(value, dict):
+                  return value.get('edition') or value.get('date') or 0
+              return 0
+          for k, v in old.items():
+              if not (k.startswith('news|') or k == 'audio|גל״צ'):
+                  continue
+              t = newest(k, v)
+              maxage = 7*86400 if k.startswith('news|') else 2*86400
+              if t > newest(k, data.get(k)) and 0 <= time.time()-t <= maxage:
+                  data[k] = dict(v, retained=True)
+          p.write_text(json.dumps(data, ensure_ascii=False))
+          PY
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
