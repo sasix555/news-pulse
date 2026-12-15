@@ -488,7 +488,33 @@ def geektime_source(n,u,q):
     if not rows:raise ValueError('Geektime: no dated items in last 30 days; '+'; '.join(errors))
     return sorted(rows.values(),key=lambda x:x['date'],reverse=True),'Geektime direct RSS / public posts / homepage'
 
+def globes_fintech(u):
+    # Publisher's own topic pages: articles are selected by editorial topic,
+    # not by the presence of an exact keyword in a shortened headline.
+    base='https://www.globes.co.il/news/'
+    from urllib.parse import quote
+    topics=['פינטק','חדשות_ההייטק','טכנולוגיה_חברות_הייטק_ישראליות','טכנולוגיה_סטארט_אפים','טכנולוגיה_בינה_מלאכותית']
+    endpoints=[base+quote(t)+'.tag' for t in topics]
+    rows={};errors=[];now=time.time()
+    def add(items,topic=False):
+        for x in items:
+            if not x.get('date') or not 0<=now-x['date']<=2592000 or not same_site(x.get('url',''),u):continue
+            if not topic and not fintech_relevant(x):continue
+            if FINTECH_NOISE.search(x['url']):continue
+            x=dict(x,source='גלובס',feed='גלובס',fintech_topic=True)
+            rows[x['url'].split('#')[0]]=x
+    for endpoint in endpoints:
+        try:add(linked_articles('גלובס',endpoint),True)
+        except Exception as e:errors.append(str(e))
+        if len(rows)>=12:break
+    for endpoint in DIRECT_FEEDS.get('גלובס',[]):
+        try:add(feed(endpoint,'גלובס'))
+        except Exception as e:errors.append(str(e))
+    if not rows:raise ValueError('Globes fintech: no dated articles from publisher topic pages or RSS; '+'; '.join(errors))
+    return sorted(rows.values(),key=lambda x:x['date'],reverse=True),'Globes editorial technology topic pages and RSS'
+
 def fintech_source(n,u,q):
+    if n=='גלובס':return globes_fintech(u)
     if n=='גיקטיים':return geektime_source(n,u,q)
     # Merge publisher-owned feeds and relevant sections, preserving dates and links.
     candidates={
@@ -621,7 +647,7 @@ def category(n,u,q,cat):
         if re.search(r'תוכן ממומן|בשיתוף|תוכן שיווקי|פרסומת|sponsored',x['title'] if n=='גיקטיים' else t,re.I):continue
         if cat=='economy' and not economy_relevant(x):continue
         if cat=='tech' and not tech_relevant(x):continue
-        if cat=='fintech' and n!='גיקטיים' and not fintech_relevant(x):continue
+        if cat=='fintech' and n!='גיקטיים' and not x.get('fintech_topic') and not fintech_relevant(x):continue
         if cat=='deals' and not DEAL_RE.search(t):continue
         if cat=='cartoons' and not x.get('image'):continue
         out.append(x)
