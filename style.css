@@ -137,3 +137,37 @@ body.tabView main.customTabLayout .resizeGrip{z-index:5}
 .articleReading{min-width:0}.articleText{min-width:0;flex:1}.withArticleThumb{display:flex;align-items:flex-start;gap:8px;direction:rtl}.articleThumb{display:block;flex:0 0 64px;width:64px;height:56px;overflow:hidden;border-radius:5px;background:#f1f3f5;margin-top:4px}.articleThumb img{width:100%;height:100%;object-fit:cover;display:block}.tabView .articleThumb{flex-basis:88px;width:88px;height:70px}@container(max-width:550px){.articleThumb,.tabView .articleThumb{flex-basis:48px;width:48px;height:44px}}
 
 #refreshFeedback[hidden]{display:none}#refreshFeedback{padding:7px 12px;background:#e8edf0;color:#344653;border-bottom:1px solid #cbd4db;font-size:12px;line-height:1.5}
+
+/* Per-panel reading direction, independent of the panel grid dimensions. */
+.panelOrientation{display:inline-flex;flex:none;align-items:center;justify-content:center;width:28px;height:28px;padding:4px!important;border:1px solid #b8c4ce;background:#fff;color:#344653;border-radius:4px}
+.panelOrientation svg{width:19px;height:19px;display:block;pointer-events:none}
+.panelOrientation[aria-pressed="true"]{background:#dce8ee;border-color:#829ead}
+main section[data-orientation="horizontal"] .economyColumns{display:flex;flex-direction:column;gap:4px}
+main section[data-orientation="horizontal"] .economyColumn{width:100%;min-width:0;border-inline-end:0;border-bottom:1px solid #d4dbe0}
+main section[data-orientation="horizontal"] .economyColumn h3{text-align:right}
+main section[data-orientation="horizontal"] .economyRecords{display:flex;flex-direction:row;gap:8px;overflow-x:auto;overflow-y:hidden;align-items:stretch}
+main section[data-orientation="horizontal"] .economyRecords>.item{flex:0 0 clamp(180px,26cqw,340px);border-bottom:0;border-inline-end:1px dashed #ccd5dd;padding:6px 8px;min-width:0}
+main section[data-orientation="vertical"] .economyColumns{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+main section[data-orientation="vertical"] .economyRecords{display:flex;flex-direction:column}
+main section[data-orientation="horizontal"] #news{display:flex;flex-direction:column;gap:4px}
+main section[data-orientation="horizontal"] #news .ticker{display:block;width:100%;border-inline-end:0;border-bottom:1px solid #d4dbe0}
+main section[data-orientation="horizontal"] #news .flashList{display:flex;flex-direction:row;gap:8px;overflow-x:auto;overflow-y:hidden}
+main section[data-orientation="horizontal"] #news .flashRecord{flex:0 0 clamp(155px,24cqw,300px);border-bottom:0;border-inline-end:1px dashed #ccd5dd}
+main section[data-orientation="vertical"] #news{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:start}
+main section[data-orientation="vertical"] #news .ticker{display:flex;flex-direction:column;width:auto;min-width:0}
+main section[data-orientation="vertical"] #news .flashList{display:flex;flex-direction:column}
+main section[data-panel="deals"][data-orientation]>.economyColumns{display:block}
+main section[data-panel="deals"][data-orientation="horizontal"] .dealRows{display:flex;flex-direction:column}
+main section[data-panel="deals"][data-orientation="horizontal"] .dealTrack{display:flex;flex-direction:row;overflow-x:auto;overflow-y:hidden}
+main section[data-panel="deals"][data-orientation="vertical"] .dealRows{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:start}
+main section[data-panel="deals"][data-orientation="vertical"] .dealLane{min-width:0;border-bottom:0;border-inline-end:1px dashed #ccd5dd;padding:4px}
+main section[data-panel="deals"][data-orientation="vertical"] .dealTrack{display:flex;flex-direction:column;overflow:visible}
+main section[data-panel="deals"][data-orientation="vertical"] .dealCard{flex:0 0 auto;width:100%;min-width:0}
+main section[data-panel="cartoons"][data-orientation="horizontal"] .economyColumns{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+main section[data-panel="cartoons"][data-orientation="horizontal"] .economyRecords>.item{flex:1 1 auto;width:100%;border:0}
+main section[data-panel="cartoons"][data-orientation="vertical"] .economyColumns{display:grid;grid-template-columns:1fr}
+main section[data-panel="cartoons"][data-orientation="vertical"] .cartoonImage{max-width:680px;margin-inline:auto}
+main section[data-panel^="live"][data-orientation="vertical"] .liveBody{align-items:center}
+main section[data-panel^="live"][data-orientation="vertical"] .liveBody>iframe,main section[data-panel^="live"][data-orientation="vertical"] .liveBody>video{width:min(100%,420px);max-width:100%;object-fit:contain}
+@container(max-width:700px){main section[data-orientation="vertical"] .economyColumns,main section[data-panel="deals"][data-orientation="vertical"] .dealRows,main section[data-orientation="vertical"] #news,main section[data-panel="cartoons"][data-orientation="horizontal"] .economyColumns{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container(max-width:360px){main section[data-orientation="vertical"] .economyColumns,main section[data-panel="deals"][data-orientation="vertical"] .dealRows,main section[data-orientation="vertical"] #news,main section[data-panel="cartoons"][data-orientation="horizontal"] .economyColumns{grid-template-columns:minmax(0,1fr)}}
