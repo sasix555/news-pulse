@@ -92,9 +92,52 @@ $('news').innerHTML=[['ynet'],['כאן 11'],['רוטר'],['N12']].map(ns=>'<div 
 const newsRows=entries('news');const newestNews=Math.max(0,...newsRows.map(x=>x.date||0));const newsNote=$('newsFreshness');if(newsNote){newsNote.textContent=newestNews?'מבזק אחרון: '+fmt(newestNews)+(Date.now()/1000-newestNews>43200?' · הנתונים אינם עדכניים; מוצגים מבזקים קודמים':''):'אין נתונים זמינים כעת ממקורות המבזקים';}
 let au=val('audio|גל״צ');const audioKey=(au?.audio||'')+'|'+(au?.edition||au?.date||'');if($('audio').dataset.url!==audioKey){$('audio').dataset.url=audioKey;$('audio').innerHTML=au?.audio?'<button id="playLatest">▶ האזנה למהדורת גל״צ</button><span></span><audio id="bulletinPlayer" controls preload="none" src="'+url(au.audio)+'"></audio><span id="audioError" role="status"></span>':'<button id="playLatest">▶ בדיקת מהדורת גל״צ</button><span id="audioError" role="status"></span>'}if(!$('audio').querySelector('.glzLatest'))$('audio').insertAdjacentHTML('beforeend','<a class="glzLatest" href="https://omny.fm/shows/newsbulletin" target="_blank" rel="noopener">כל המהדורות העדכניות באתר גל״צ ↗</a>');const audioLabel=$('audio').querySelector('span:not([id])');if(audioLabel&&au){const age=Math.floor((Date.now()/1000-(au.edition||au.date))/60);audioLabel.textContent=au.title+' · '+fmt(au.edition||au.date)+(age>=90?' · מהדורה ישנה – ייתכן שקיימת חדשה באתר המקור':'')}
 $('sections').innerHTML=sections.map(([id,title,color])=>'<section class="'+(id==='cartoons'?'cartoons':'')+'" style="--accent:'+color+'"><div class="head"><h2>'+title+'</h2><button data-more="'+id+'">'+sectionCount(id)+' העדכונים ↗</button></div>'+(columnSources(id)?'<div class="economyColumns">'+economyColumns(id)+'</div>':'<div class="items" style="--count:'+sectionCount(id)+'">'+(sectionItems(id).map(x=>article(x,id==='cartoons')).join('')||'<div class="empty">'+(id==='cartoons'?'אין תמונות קריקטורה זמינות מהמקורות':'אין עדכונים זמינים בטווח הזמן')+'</div>')+'</div>')+'</section>').join('');applyLayout()}
-async function update(){if(busy)return;busy=true;$('refresh').disabled=true;$('status').textContent='מעדכן…';try{let endpoint=settings.backend?settings.backend.replace(/\/$/,'')+'/api/data?group=all&force=1':'./data.json';let r=await fetch(endpoint+(endpoint.includes('?')?'&':'?')+'t='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error(r.status);const incoming=await r.json();for(const [k,v] of Object.entries(incoming)){if(k.startsWith('news|')||k==='audio|גל״צ'){const old=data[k];const oldTime=k.startsWith('news|')?Math.max(0,...(old?.value?.[0]||[]).map(x=>x.date||0)):(old?.value?.edition||old?.value?.date||0);const newTime=k.startsWith('news|')?Math.max(0,...(v?.value?.[0]||[]).map(x=>x.date||0)):(v?.value?.edition||v?.value?.date||0);if(oldTime>newTime)continue}data[k]=v}$('status').textContent=(settings.backend?'שליפה חיה':'תמונת מצב אחרונה')+' · '+Object.values(data).filter(x=>x.ok).length+' מקורות זמינים'}catch(e){$('status').textContent='נתוני החדשות אינם זמינים · נדרש מקור נתונים'}finally{await refreshDirectNews();await Promise.allSettled([['נס ציונה',31.93,34.80],['תל אביב',32.0853,34.7818]].map(async ([city,lat,lon])=>{let r=await fetch('https://api.open-meteo.com/v1/forecast?latitude='+lat+'&longitude='+lon+'&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FJerusalem&forecast_days=3');if(!r.ok)throw Error(r.status);data['weather|'+city]={value:(await r.json()).daily,ok:true,updated:Date.now()/1000}}));try{render()}finally{busy=false;$('refresh').disabled=false}}}
+async function refreshPublisherFeeds(){
+    const feeds=[
+        ['economy','גלובס','https://www.globes.co.il/webservice/rss/rssfeeder.asmx/FeederNode?iID=2',economyRelevant],
+        ['economy','כלכליסט','https://www.calcalist.co.il/GeneralRSS/0,16335,L-2,00.xml',economyRelevant],
+        ['economy','דה מרקר','https://www.themarker.com/srv/tm-all-articles',economyRelevant],
+        ['fintech','אנשים ומחשבים','https://www.pc.co.il/feed/',fintechRelevant],
+        ['fintech','כלכליסט','https://www.calcalist.co.il/GeneralRSS/0,16335,L-8,00.xml',fintechRelevant],
+        ['fintech','גלובס','https://www.globes.co.il/webservice/rss/rssfeeder.asmx/FeederNode?iID=585',fintechRelevant],
+        ['fintech','גיקטיים','https://www.geektime.co.il/feed/',()=>true],
+        ['tech','TGspot','https://www.tgspot.co.il/feed/',()=>true],
+        ['tech','HWzone','https://hwzone.co.il/feed/',techRelevant],
+        ['tech','TechCrunch','https://techcrunch.com/feed/',techRelevant],
+        ['tech','The Verge','https://www.theverge.com/rss/index.xml',techRelevant],
+        ['cartoons','Work Chronicles','https://www.workchronicles.com/feed',x=>/\bcomic\b/i.test(x.title)&&!!x.image]
+    ];
+    await Promise.allSettled(feeds.map(async ([cat,name,endpoint,filter])=>{
+        const k=cat+'|'+name,old=data[k]?.value?.[0]||[];
+        const rows=(await directFeed(endpoint,name)).filter(x=>filter(x)&&!/תוכן ממומן|תוכן שיווקי|sponsored/i.test(x.title));
+        if(!rows.length)return;
+        const merged=new Map(old.map(x=>[x.url,x]));
+        for(const x of rows){const prior=merged.get(x.url)||{};merged.set(x.url,{...prior,...x,image:x.image||prior.image||'',summary:x.summary||prior.summary||''})}
+        const newest=[...merged.values()].sort((a,b)=>b.date-a.date).slice(0,40);
+        data[k]={ok:true,updated:Date.now()/1000,count:newest.length,value:[newest,'Direct browser RSS + publisher snapshot']};
+    }));
+}
+async function refreshDirectMetrics(){
+    await Promise.allSettled([
+        (async()=>{const r=await timedFetch('https://www.boi.org.il/PublicApi/GetExchangeRates?np='+Date.now());if(!r.ok)throw Error(r.status);const x=await r.json();if(Array.isArray(x.exchangeRates))data['metrics|fx']={ok:true,updated:Date.now()/1000,value:x.exchangeRates}})(),
+        (async()=>{const r=await timedFetch('https://www.boi.org.il/PublicApi/GetInterest?np='+Date.now());if(!r.ok)throw Error(r.status);const x=await r.json();if(x.currentInterest!=null&&Number.isFinite(Number(x.currentInterest)))data['metrics|prime']={ok:true,updated:Date.now()/1000,value:Number(x.currentInterest)+1.5}})(),
+        (async()=>{const r=await timedFetch('https://xkcd.com/info.0.json?np='+Date.now());if(!r.ok)throw Error(r.status);const x=await r.json();if(x.img&&x.num&&x.year&&x.month&&x.day){const row={title:x.title,source:'xkcd',feed:'xkcd',url:'https://xkcd.com/'+x.num+'/',date:Date.UTC(+x.year,+x.month-1,+x.day)/1000,image:x.img};data['cartoons|xkcd']={ok:true,updated:Date.now()/1000,count:1,value:[[row],'Direct browser JSON']}}})()
+    ])
+}
+function manualRefreshStatus(start){
+    const recent=Object.entries(data).filter(([k,v])=>v?.ok&&Number(v.updated)>=start-2&&!v.retained);
+    const all=Object.keys(data).length;
+    const message='רענון הסתיים · '+recent.length+' מתוך '+all+' מקורות נבדקו מחדש'+(recent.length<all?' · יתר המקורות מוצגים מעדכון השרת האחרון':'');
+    $('refreshFeedback').textContent=message;$('refreshFeedback').hidden=false;$('refresh').title=message;
+}
+async function manualRefresh(){
+    if(busy){manualQueued=true;return}
+    await update(true)
+}
+let manualQueued=false;
+async function update(manual=false){if(busy)return;busy=true;const started=Date.now()/1000;$('refresh').disabled=true;$('status').textContent='מעדכן…';if(manual){$('refreshFeedback').hidden=false;$('refreshFeedback').textContent='מסנכרן את כל מקורות המידע…';tickClock()}try{let endpoint=settings.backend?settings.backend.replace(/\/$/,'')+'/api/data?group=all&force=1':'./data.json';let r=await timedFetch(endpoint+(endpoint.includes('?')?'&':'?')+'t='+Date.now(),settings.backend?90000:15000);if(!r.ok)throw Error(r.status);const incoming=await r.json();for(const [k,v] of Object.entries(incoming)){if(k.startsWith('news|')||k==='audio|גל״צ'){const old=data[k];const oldTime=k.startsWith('news|')?Math.max(0,...(old?.value?.[0]||[]).map(x=>x.date||0)):(old?.value?.edition||old?.value?.date||0);const newTime=k.startsWith('news|')?Math.max(0,...(v?.value?.[0]||[]).map(x=>x.date||0)):(v?.value?.edition||v?.value?.date||0);if(oldTime>newTime)continue}data[k]=v}$('status').textContent=(settings.backend?'שליפה חיה':'תמונת מצב אחרונה')+' · '+Object.values(data).filter(x=>x.ok).length+' מקורות זמינים'}catch(e){$('status').textContent='נתוני החדשות אינם זמינים · נדרש מקור נתונים'}finally{await Promise.allSettled([refreshDirectNews(),...(manual?[refreshPublisherFeeds(),refreshDirectMetrics(),refreshAudio(false)]:[])]);await Promise.allSettled([['נס ציונה',31.93,34.80],['תל אביב',32.0853,34.7818]].map(async ([city,lat,lon])=>{let r=await timedFetch('https://api.open-meteo.com/v1/forecast?latitude='+lat+'&longitude='+lon+'&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FJerusalem&forecast_days=3&np='+Date.now());if(!r.ok)throw Error(r.status);data['weather|'+city]={value:(await r.json()).daily,ok:true,updated:Date.now()/1000}}));try{render();if(manual){if(liveVisible()){for(const controller of Object.values(liveControllers))controller(false);const frame=document.querySelector('#live12Panel iframe');if(frame){frame.dataset.liveSrc=frame.dataset.liveSrc||frame.getAttribute('src');frame.src='about:blank'}syncLiveVisibility()}manualRefreshStatus(started)}}finally{busy=false;$('refresh').disabled=false;if(manualQueued){manualQueued=false;manualRefresh()}}}}
 function modal(title,body){$('modalTitle').textContent=title;$('modalBody').innerHTML=body;if(!$('modal').open)$('modal').showModal()}
-$('close').onclick=()=>$('modal').close();$('refresh').onclick=update;$('sources').onclick=()=>modal('תקינות מקורות',Object.entries(data).map(([k,v])=>'<p>'+esc(k)+' · '+(v.ok?(v.count===0?'אין ידיעות מתאימות':'✓'):'לא זמין')+' · '+(v.count!=null?v.count+' רשומות · ':'')+esc(v.method||v.error||'')+' · '+fmt(v.updated)+'</p>').join('')||'טרם התקבלו נתונים');$('saved').onclick=()=>modal('שמורים',Object.values(saved).map(x=>article(x)).join('')||'אין ידיעות שמורות');$('settings').onclick=()=>modal(tabMode()?'הגדרות תצוגת טאבים':'הגדרות דשבורד','<p>גודל טקסט <select id="fontSize">'+[12,13,14,15,16,18,20,22].map(n=>'<option value="'+n+'" '+(n===modeFont()?'selected':'')+'>'+n+' px</option>').join('')+'</select></p><p>גודל פונט לכל אזור</p>'+sectionFontSettings()+'<p>מספר כתבות לכל אזור</p>'+sectionCountSettings()+'<p><label><input id="auto" type="checkbox" '+(settings.auto?'checked':'')+'> רענון אוטומטי</label></p><p>כתובת שרת נתונים אופציונלי <input id="backend" type="url" value="'+esc(settings.backend)+'"></p><button id="apply">שמירה</button> <button id="editLayout">עריכת פריסת אזורים</button>');
+$('close').onclick=()=>$('modal').close();$('refresh').onclick=manualRefresh;$('sources').onclick=()=>modal('תקינות מקורות',Object.entries(data).map(([k,v])=>'<p>'+esc(k)+' · '+(v.ok?(v.count===0?'אין ידיעות מתאימות':'✓'):'לא זמין')+' · '+(v.count!=null?v.count+' רשומות · ':'')+esc(v.method||v.error||'')+' · '+fmt(v.updated)+'</p>').join('')||'טרם התקבלו נתונים');$('saved').onclick=()=>modal('שמורים',Object.values(saved).map(x=>article(x)).join('')||'אין ידיעות שמורות');$('settings').onclick=()=>modal(tabMode()?'הגדרות תצוגת טאבים':'הגדרות דשבורד','<p>גודל טקסט <select id="fontSize">'+[12,13,14,15,16,18,20,22].map(n=>'<option value="'+n+'" '+(n===modeFont()?'selected':'')+'>'+n+' px</option>').join('')+'</select></p><p>גודל פונט לכל אזור</p>'+sectionFontSettings()+'<p>מספר כתבות לכל אזור</p>'+sectionCountSettings()+'<p><label><input id="auto" type="checkbox" '+(settings.auto?'checked':'')+'> רענון אוטומטי</label></p><p>כתובת שרת נתונים אופציונלי <input id="backend" type="url" value="'+esc(settings.backend)+'"></p><button id="apply">שמירה</button> <button id="editLayout">עריכת פריסת אזורים</button>');
 document.addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.image)modal(b.dataset.title,'<img class="largeCartoon" src="'+url(b.dataset.image)+'" alt="'+esc(b.dataset.title)+'">');if(b.dataset.more)modal(sections.find(s=>s[0]===b.dataset.more)[1],columnSources(b.dataset.more)?'<div class="economyColumns">'+economyColumns(b.dataset.more)+'</div>':sectionItems(b.dataset.more).map(x=>article(x,b.dataset.more==='cartoons')).join('')||'אין עדכונים');if(b.dataset.save){let u=b.dataset.save;if(saved[u])delete saved[u];else{let x=Object.values(data).flatMap(v=>Array.isArray(v.value?.[0])?v.value[0]:[]).find(x=>x.url===u);if(x)saved[u]=x}store('np-saved',saved);b.textContent=saved[u]?'★':'☆';render()}if(b.id==='apply'){settings[tabMode()?'tabFontSize':'fontSize']=Number($('fontSize').value)||12;settings[tabMode()?'tabAreaCounts':'areaCounts']=Object.fromEntries(Array.from(document.querySelectorAll('[data-area-count]')).map(el=>[el.dataset.areaCount,Math.min(Number(el.max),Math.max(Number(el.min),Math.floor(Number(el.value)||sectionCount(el.dataset.areaCount))))]));if(!tabMode())settings.count=sectionCount('economy');settings[tabMode()?'tabAreaFonts':'areaFonts']=Object.fromEntries(Array.from(document.querySelectorAll('[data-area-font]')).map(el=>[el.dataset.areaFont,Number(el.value)]));settings.auto=$('auto').checked;settings.backend=$('backend').value.trim();store('np-settings',settings);$('modal').close();render();update()}});const layoutIds=['news','economy','fintech','tech','deals','cartoons','live12','live24','live11','live13'];let editing=false,drag=null;
 function defaultLayout(){return Object.fromEntries(layoutIds.map((id,i)=>[id,{x:['live24','live13'].includes(id)?6:0,y:['live11','live13'].includes(id)?42:id.startsWith('live')?29:i===0?0:6+(i-1)*4,w:id.startsWith('live')?6:12,h:id.startsWith('live')?13:i===0?6:id==='cartoons'?7:4}]))}
 
@@ -147,8 +190,8 @@ function parseDirectRss(xml,name){
     return Array.from(doc.querySelectorAll('item')).map(el=>{
         const get=k=>el.querySelector(k)?.textContent?.trim()||'';
         const date=Date.parse(get('pubDate'))/1000,link=get('link'),title=get('title');
-        const audio=el.querySelector('enclosure')?.getAttribute('url')||'';
-        return {title,source:name,feed:name,url:link,date,audio,summary:''}
+        const audio=el.querySelector('enclosure')?.getAttribute('url')||'';const enclosure=el.querySelector('enclosure[type^="image/"]');const media=Array.from(el.getElementsByTagName('*')).find(e=>['thumbnail','content'].includes(e.localName)&&(e.localName==='thumbnail'||e.getAttribute('medium')==='image'||(e.getAttribute('type')||'').startsWith('image/'))&&e.getAttribute('url'));const image=media?.getAttribute('url')||enclosure?.getAttribute('url')||'';const docBody=new DOMParser().parseFromString(get('description'),'text/html');
+        return {title,source:name,feed:name,url:link,date,audio,image,summary:(docBody.body.textContent||'').trim().slice(0,240)}
     }).filter(x=>x.title&&/^https?:\/\//i.test(x.url)&&Number.isFinite(x.date)&&x.date<=Date.now()/1000+300)
 }
 async function directFeed(endpoint,name){const r=await timedFetch(endpoint+(endpoint.includes('?')?'&':'?')+'np='+Date.now());if(!r.ok)throw Error(r.status);return parseDirectRss(await r.text(),name)}
@@ -169,7 +212,7 @@ async function omnyLatest(){
         return [{ok:true,updated:Date.now()/1000,value:{title,source:'גל״צ',url:x.PublishedUrl||'https://omny.fm/shows/newsbulletin',audio,date:stamp,edition}}]
     }).sort((a,b)=>b.value.edition-a.value.edition)[0];
 }
-async function refreshAudio(){
+async function refreshAudio(redraw=true){
     const candidates=[];
     const prior=data['audio|גל״צ'];if(prior?.value?.audio)candidates.push(prior);
     await Promise.allSettled([
@@ -178,7 +221,7 @@ async function refreshAudio(){
         (async()=>{const rows=await directFeed('https://omny.fm/shows/newsbulletin/playlists/podcast.rss','גל״צ');for(const x of rows){if(!/^https:\/\//i.test(x.audio))continue;const m=x.title.match(/(\d{1,2})[:.]00/);if(!m)continue;const hour=Number(m[1]);const publishedHour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Jerusalem',hour:'2-digit',hourCycle:'h23'}).format(new Date(x.date*1000)));if(hour>23)continue;let offset=(publishedHour-hour+24)%24;const edition=Math.floor(x.date/3600)*3600-offset*3600;if(edition>Date.now()/1000+300)continue;candidates.push({ok:true,updated:Date.now()/1000,value:{...x,edition}})}})()
     ]);
     candidates.sort((a,b)=>(b.value.edition||b.value.date)-(a.value.edition||a.value.date));
-    if(candidates.length&&(!$('bulletinPlayer')||$('bulletinPlayer').paused)){data['audio|גל״צ']=candidates[0];render()}
+    if(candidates.length&&(!$('bulletinPlayer')||$('bulletinPlayer').paused)){data['audio|גל״צ']=candidates[0];if(redraw)render()}
 }
 function playLatest(){
     const player=$('bulletinPlayer');
