@@ -96,10 +96,24 @@ async function refreshDirectNews(){
     const sources=[['ynet','https://www.ynet.co.il/Integration/StoryRss1854.xml'],['רוטר','https://rotter.net/rss/rotternews.xml']];
     await Promise.allSettled(sources.map(async ([name,endpoint])=>{const rows=await directFeed(endpoint,name);const k='news|'+name;const previous=entries('news',[name]);if(rows.length&&Math.max(...rows.map(x=>x.date))>=Math.max(0,...previous.map(x=>x.date))){data[k]={ok:true,updated:Date.now()/1000,count:rows.length,value:[rows,'Direct browser RSS']}}}))
 }
+async function omnyLatest(){
+    const r=await timedFetch('https://api.omny.fm/programs/newsbulletin/playlists/podcast/clips?pageSize=20',8000);
+    if(!r.ok)throw Error(r.status);
+    const obj=await r.json(),rows=Array.isArray(obj.Clips)?obj.Clips:[];
+    return rows.flatMap(x=>{
+        const title=x.Title||'',audio=x.AudioUrl||x.MediaUrls?.AudioUrl||'',stamp=Date.parse(x.PublishedUtc)/1000;
+        const m=title.match(/(\d{1,2})[:.]00/);
+        if(!m||Number(m[1])>23||!/^https:\/\//i.test(audio)||!Number.isFinite(stamp)||stamp>Date.now()/1000+300)return [];
+        const h=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Jerusalem',hour:'2-digit',hourCycle:'h23'}).format(new Date(stamp*1000)));
+        const offset=(h-Number(m[1])+24)%24,edition=Math.floor(stamp/3600)*3600-offset*3600;
+        return [{ok:true,updated:Date.now()/1000,value:{title,source:'גל״צ',url:x.PublishedUrl||'https://omny.fm/shows/newsbulletin',audio,date:stamp,edition}}]
+    }).sort((a,b)=>b.value.edition-a.value.edition)[0];
+}
 async function refreshAudio(){
     const candidates=[];
     const prior=data['audio|גל״צ'];if(prior?.value?.audio)candidates.push(prior);
     await Promise.allSettled([
+        (async()=>{const latest=await omnyLatest();if(latest)candidates.push(latest)})(),
         (async()=>{let endpoint=settings.backend?settings.backend.replace(/\/$/,'')+'/api/data?group=audio&force=1':'./data.json';const r=await timedFetch(endpoint+(endpoint.includes('?')?'&':'?')+'t='+Date.now());if(r.ok){const fresh=(await r.json())['audio|גל״צ'];if(fresh?.value?.audio)candidates.push(fresh)}})(),
         (async()=>{const rows=await directFeed('https://omny.fm/shows/newsbulletin/playlists/podcast.rss','גל״צ');for(const x of rows){if(!/^https:\/\//i.test(x.audio))continue;const m=x.title.match(/(\d{1,2})[:.]00/);if(!m)continue;const hour=Number(m[1]);const publishedHour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Jerusalem',hour:'2-digit',hourCycle:'h23'}).format(new Date(x.date*1000)));if(hour>23)continue;let offset=(publishedHour-hour+24)%24;const edition=Math.floor(x.date/3600)*3600-offset*3600;if(edition>Date.now()/1000+300)continue;candidates.push({ok:true,updated:Date.now()/1000,value:{...x,edition}})}})()
     ]);
