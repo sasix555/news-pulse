@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 def fetch(url):
-    with urlopen(Request(url,headers={'User-Agent':'Mozilla/5.0 (compatible; NewsPulse/1.2)','Accept':'*/*','Accept-Language':'he-IL,he;q=0.9,en;q=0.5'}),timeout=12) as r: return r.read(5_000_000)
+    with urlopen(Request(url,headers={'User-Agent':'Mozilla/5.0 (compatible; NewsPulse/1.2)','Accept':'*/*','Accept-Language':'he-IL,he;q=0.9,en;q=0.5','Cache-Control':'no-cache','Pragma':'no-cache'}),timeout=12) as r: return r.read(5_000_000)
 def js(url): return json.loads(fetch(url))
 def clean(s): return html.unescape(re.sub('<[^>]+>',' ',s or '')).strip()
 def safe(s): return s if urlparse(s or '').scheme in ('https','http') else ''
@@ -106,7 +106,7 @@ def source(n,direct,q):
                 if rows:return [x for x in rows if same_site(x['url'],direct)],'direct discovered RSS'
             except Exception:pass
     return linked_articles(n,direct),'direct article metadata'
-AGES={'news':12,'economy':720,'fintech':168,'tech':168,'deals':168,'cartoons':168}
+AGES={'news':168,'economy':720,'fintech':168,'tech':168,'deals':168,'cartoons':168}
 def flash_item(n,title,link,stamp):
     return dict(title=title,source=n,feed=n,url=link,date=stamp,image='',audio='',summary='')
 def decode_page(b):
@@ -234,14 +234,17 @@ def kan_context_flashes(u):
     return out,'Kan official flash page context'
 
 def kan_flash(u):
-    errors=[]; now=time.time()
+    errors=[]; now=time.time();fallback=[]
     for fn in (kan_direct,kan_flash_legacy,kan_page_flashes,kan_structured_flashes,kan_context_flashes):
         try:
             rows,method=fn(u)
-            recent=[x for x in rows if x.get('date') and 0<=now-x['date']<=43200]
-            if recent:return recent,method
-            errors.append(method+': no items within 12 hours')
+            valid=[x for x in rows if x.get('date') and 0<=now-x['date']<=604800]
+            recent=[x for x in valid if now-x['date']<=43200]
+            if recent:return valid,method
+            if valid:fallback.append((valid,method))
+            else:errors.append(method+': no items in 7 days')
         except Exception as e:errors.append(str(e))
+    if fallback:return max(fallback,key=lambda z:max(x['date'] for x in z[0]))
     raise ValueError('Kan: '+'; '.join(errors))
 def kan_page_flashes(u):
     # Parse dated flash links on the official page itself, not general news.
@@ -650,7 +653,7 @@ def audio():
                 if hour>23 or published>now+timedelta(minutes=5):continue
                 edition=published.replace(hour=hour,minute=0,second=0,microsecond=0)
                 if edition>published+timedelta(minutes=5):edition-=timedelta(days=1)
-                if edition<=target and target-edition<=timedelta(hours=3):
+                if edition<=target and target-edition<=timedelta(days=2):
                     editions.append(dict(x,edition=edition.timestamp()))
         except Exception as e:errors.append(str(e))
     if editions:return max(editions,key=lambda x:(x['edition'],x['date']))
