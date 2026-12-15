@@ -546,7 +546,38 @@ def tech_relevant(x):
     if FINTECH_NOISE.search(x.get('url','')):return False
     text=x.get('title','')+' '+x.get('summary','')
     return bool(TECH_RE.search(text))
+def tgspot_source(n,u):
+    rows={};errors=[];now=time.time()
+    def add(x):
+        if x.get('date') and 0<=now-x['date']<=604800 and same_site(x.get('url',''),u):
+            rows[x['url'].split('#')[0].split('?')[0]]=x
+    for endpoint in (u,u+'?t='+str(int(now//300))):
+        try:
+            for x in feed(endpoint,n):add(x)
+        except Exception as e:errors.append(str(e))
+    # Official channel linked from TGspot's homepage; retain original article URLs.
+    try:
+        raw=decode_page(fetch('https://t.me/s/tgspotcoil'))
+        p=DealPosts('tgspotcoil');p.feed(raw)
+        if p.post:p.posts.append(p.post)
+        for post in p.posts:
+            if not re.fullmatch(r'tgspotcoil/\d+',post['id'],re.I):continue
+            link=next((x for x in post['links'] if same_site(x,u) and urlparse(x).path.strip('/') and urlparse(x).path!='/feed/'),None)
+            if not link:continue
+            body=re.sub(r'https?://\S+','',''.join(post['text'])).strip()
+            title=clean(''.join(post['title'])) or next((x.strip() for x in body.splitlines() if len(x.strip())>10),'')
+            if not title:continue
+            row=flash_item(n,title,link,post['date'])
+            row['summary']=body[:240]
+            row['date_kind']='telegram'
+            key=link.split('#')[0].split('?')[0]
+            if key not in rows:add(row)
+    except Exception as e:errors.append(str(e))
+    if not rows:raise ValueError('TGspot: no dated articles from RSS or official Telegram; '+'; '.join(errors))
+    return sorted(rows.values(),key=lambda x:x['date'],reverse=True),'TGspot official RSS and Telegram'
+
 def tech_source(n,u,q):
+    if n=='TGspot':return tgspot_source(n,u)
     endpoints=[u]
     if n=='TechCrunch':endpoints.insert(0,'https://techcrunch.com/category/artificial-intelligence/feed/')
     if n=='The Verge':endpoints.insert(0,'https://www.theverge.com/rss/ai-artificial-intelligence/index.xml')
@@ -658,7 +689,7 @@ def category(n,u,q,cat):
         t=x['title']+' '+x.get('summary','')
         if re.search(r'תוכן ממומן|בשיתוף|תוכן שיווקי|פרסומת|sponsored',x['title'] if n=='גיקטיים' else t,re.I):continue
         if cat=='economy' and not economy_relevant(x):continue
-        if cat=='tech' and not tech_relevant(x):continue
+        if cat=='tech' and n!='TGspot' and not tech_relevant(x):continue
         if cat=='fintech' and n!='גיקטיים' and not x.get('fintech_topic') and not fintech_relevant(x):continue
         if cat=='deals' and not DEAL_RE.search(t):continue
         if cat=='cartoons' and not x.get('image'):continue
