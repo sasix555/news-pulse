@@ -98,3 +98,29 @@ main section[data-panel="live11"] .head,main section[data-panel="live13"] .head{
 
 /* Consumer offers: one horizontally scrollable RTL lane per source. */
 main section[data-panel="deals"]>.economyColumns,dialog .economyColumns:has(>.dealRows){display:block;min-width:0;overflow:auto}.dealRows{width:100%;min-width:0;display:flex;flex-direction:column;gap:8px;padding:6px;box-sizing:border-box}.dealLane{min-width:0;border-bottom:1px solid #d4dbe0;padding-bottom:8px}.dealLane:last-child{border-bottom:0}.dealLane h3{margin:0 0 6px;padding:5px 4px;border-bottom:1px solid #d4dbe0;font-size:calc(var(--reading-size,12px) + 2px);text-align:right;color:#344e45}.dealTrack{display:flex;flex-direction:row;direction:rtl;gap:8px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x proximity;overscroll-behavior-inline:contain;padding:2px 2px 7px;align-items:stretch;min-width:0}.dealCard{flex:0 0 clamp(210px,26cqw,320px);display:flex;flex-direction:row;align-items:flex-start;gap:8px;min-width:0;border:1px solid #dce2e7;border-radius:6px;padding:8px;background:var(--card,#fff);scroll-snap-align:start;box-sizing:border-box}.dealCard .item{flex:1;min-width:0;padding:0;border:0}.dealCard .meta{flex-wrap:wrap;gap:4px}.dealCard .headline{overflow-wrap:anywhere}.dealThumb{display:block;flex:0 0 64px;width:64px;height:64px;border:1px solid #e0e4e8;border-radius:5px;overflow:hidden;background:#f5f6f7}.dealThumb img{width:100%;height:100%;object-fit:contain;display:block}.dealTrack .empty{padding:10px}.dealRows .summary{overflow-wrap:anywhere}@media(max-width:849px){main section[data-panel="deals"]>.economyColumns{max-height:none;overflow:visible} .dealCard{flex-basis:240px}}
+
+/* Alternate reading view: independent of the saved dashboard grid. */
+#viewTabs[hidden],main section[hidden]{display:none!important}
+#viewToggle[aria-pressed="true"]{background:#dce8ee;border-color:#829ead}
+#viewTabs{display:flex;gap:6px;padding:8px;background:#e5e9ed;border-bottom:1px solid #cbd4db;position:sticky;top:0;z-index:10}
+#viewTabs button{flex:1;display:flex;justify-content:center;align-items:center;gap:8px;padding:11px 8px;font-weight:600;border:1px solid #c4ced5;background:#f9fafb;color:#344653}
+#viewTabs button[aria-selected="true"]{background:#344653;color:white;border-color:#344653}
+#viewTabs svg{width:20px;height:20px;flex:none;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+body.tabView main{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-auto-rows:auto;align-items:start;gap:12px;padding:12px}
+body.tabView main section{grid-column:1/-1;grid-row:auto;min-height:0;max-height:none;height:auto;overflow:visible;border:1px solid #d5dce1;container-type:inline-size}
+body.tabView main section[data-panel^="live"]{grid-column:span 3;overflow:hidden}
+body.tabView main section .head{padding:10px 14px}
+body.tabView main section .economyColumns,body.tabView #news,body.tabView .flashList,body.tabView .economyRecords{height:auto;max-height:none;overflow:visible;flex:none}
+body.tabView .economyRecords .item{padding:10px 12px}
+body.tabView .summary{display:block;-webkit-line-clamp:unset;overflow:visible}
+body.tabView .flashRecord a{display:block;white-space:normal;overflow:visible;-webkit-line-clamp:unset}
+body.tabView .flashRecord{padding:9px 5px}
+body.tabView .cartoons .economyColumns{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+body.tabView .cartoons .economyRecords .item{padding:8px}
+body.tabView .cartoons .cartoonImage{aspect-ratio:4/3}
+body.tabView .cartoons .summary{display:none}
+body.tabView .dealTrack{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));overflow:visible;gap:10px}
+body.tabView .dealCard{width:auto;min-width:0}
+body.tabView .dealThumb{width:88px;height:88px;flex-basis:88px}
+@media(max-width:1000px){body.tabView main section[data-panel^="live"]{grid-column:span 6}body.tabView .dealTrack{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){#viewTabs button{flex-direction:column;gap:4px;font-size:11px;padding:8px 3px}body.tabView main{padding:6px;gap:8px}body.tabView main section[data-panel^="live"]{grid-column:1/-1}body.tabView .cartoons .economyColumns,body.tabView .dealTrack{grid-template-columns:minmax(0,1fr)}}
