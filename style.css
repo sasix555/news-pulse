@@ -124,3 +124,11 @@ body.tabView .dealCard{width:auto;min-width:0}
 body.tabView .dealThumb{width:88px;height:88px;flex-basis:88px}
 @media(max-width:1000px){body.tabView main section[data-panel^="live"]{grid-column:span 6}body.tabView .dealTrack{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){#viewTabs button{flex-direction:column;gap:4px;font-size:11px;padding:8px 3px}body.tabView main{padding:6px;gap:8px}body.tabView main section[data-panel^="live"]{grid-column:1/-1}body.tabView .cartoons .economyColumns,body.tabView .dealTrack{grid-template-columns:minmax(0,1fr)}}
+
+/* Custom tab layouts use the same 12-column resize grid as the dashboard. */
+body.tabView main.customTabLayout{grid-auto-rows:28px;align-items:stretch}
+body.tabView main.customTabLayout section{height:auto;min-height:0;max-height:none;overflow:hidden}
+body.tabView main.customTabLayout section .economyColumns,body.tabView main.customTabLayout #news{flex:1;min-height:0;overflow:auto}
+body.tabView main.customTabLayout .economyRecords,body.tabView main.customTabLayout .flashList{min-height:0;overflow:visible}
+body.tabView main.customTabLayout .resizeGrip{z-index:5}
+@media(max-width:849px){body.tabView main.customTabLayout{display:flex;flex-direction:column;align-items:stretch}body.tabView main.customTabLayout section{height:auto;max-height:none;overflow:visible}body.tabView main.customTabLayout section .economyColumns,body.tabView main.customTabLayout #news{overflow:visible;flex:none}}
