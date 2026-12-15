@@ -569,8 +569,19 @@ class DealPosts(HTMLParser):
         if 'tgme_widget_message' in cls:
             if self.post:self.posts.append(self.post)
             pid=a.get('data-post','')
-            self.post={'id':pid,'date':None,'text':[],'title':[],'links':[]};self.stack=[]
+            self.post={'id':pid,'date':None,'text':[],'title':[],'links':[],'photos':[],'previews':[]};self.stack=[]
         if not self.post:return
+        # Telegram's public post photos use CSS background-image, not img tags.
+        classes=' '.join(cls)
+        is_photo='tgme_widget_message_photo_wrap' in cls or 'tgme_widget_message_photo' in cls
+        is_preview='link_preview_image' in classes
+        if is_photo or is_preview:
+            candidates=re.findall(r'url\(\s*["\']?([^"\'\s)]+)["\']?\s*\)',a.get('style',''),re.I)
+            candidates.extend([a.get('data-src',''),a.get('src','')])
+            for candidate in candidates:
+                im=safe(urljoin('https://t.me/',html.unescape(candidate))) if candidate else ''
+                if im and not re.search(r'avatar|logo|placeholder',im,re.I):
+                    self.post['photos' if is_photo else 'previews'].append(im)
         if tag=='time' and a.get('datetime'):self.post['date']=date(a['datetime'])
         if tag=='a' and a.get('href'):self.post['links'].append(a['href'])
         if tag=='br':
@@ -613,6 +624,7 @@ def telegram_deals(n,channel,bee=False):
                 link=direct
             row=flash_item(n,title,link,stamp)
             row['summary']=body[:500]
+            row['image']=next(iter(post['photos'] or post['previews']),'')
             row['date_kind']='telegram'
             rows[link]=row
         if not ids or len(rows)>=40 or min(ids)==before:break
@@ -624,7 +636,7 @@ def deals_source(n,u,q):
         try:
             rows,method=source(n,u,q)
             valid=[x for x in rows if x.get('date') and DEAL_RE.search(x['title']+' '+x.get('summary','')) and 0<=time.time()-x['date']]
-            if len(valid)>=4:return valid,method
+            if len(valid)>=6:return valid,method
         except Exception:pass
         return telegram_deals(n,'BeeDealsLive',True)
     return telegram_deals(n,{'KSP':'KSPcoil','I Need It':'ineeditil','AliBuy':'AliBuy4'}[n])
