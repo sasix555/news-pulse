@@ -755,9 +755,21 @@ def inflation():
     if not m:raise ValueError('Bank of Israel annual inflation headline unavailable')
     return {'value':float(m.group(1).replace('−','-').replace(',','.')),'date':None,'change':None}
 def index(symbol='%5ETA125.TA'):
-    a=js('https://query1.finance.yahoo.com/v8/finance/chart/'+symbol+'?interval=1d&range=10d')['chart']['result'][0]
-    v=[(t,x) for t,x in zip(a['timestamp'],a['indicators']['quote'][0]['close']) if x is not None]
-    return {'value':v[-1][1],'change':(v[-1][1]/v[-2][1]-1)*100,'date':v[-1][0]}
+    errors=[]
+    for host in ('query1.finance.yahoo.com','query2.finance.yahoo.com'):
+        try:
+            a=js('https://'+host+'/v8/finance/chart/'+symbol+'?interval=1d&range=10d')['chart']['result'][0]
+            m=a.get('meta',{})
+            v=[(t,x) for t,x in zip(a.get('timestamp',[]),a['indicators']['quote'][0]['close']) if x is not None]
+            price=m.get('regularMarketPrice')
+            stamp=m.get('regularMarketTime')
+            if price is None or not stamp:raise ValueError('No market quote timestamp')
+            day=datetime.fromtimestamp(stamp,ZoneInfo('Asia/Jerusalem')).date()
+            previous=[x for t,x in v if datetime.fromtimestamp(t,ZoneInfo('Asia/Jerusalem')).date()<day]
+            prev=previous[-1] if previous else m.get('chartPreviousClose')
+            return {'value':price,'change':(price/prev-1)*100 if prev else None,'date':stamp}
+        except Exception as e:errors.append(str(e))
+    raise ValueError('Index quote unavailable: '+'; '.join(errors))
 def audio():
     israel=ZoneInfo('Asia/Jerusalem');now=datetime.now(israel)
     target=now.replace(minute=0,second=0,microsecond=0)
