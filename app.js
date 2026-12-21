@@ -230,9 +230,50 @@ function parseDirectRss(xml,name){
     }).filter(x=>x.title&&/^https?:\/\//i.test(x.url)&&Number.isFinite(x.date)&&x.date<=Date.now()/1000+300)
 }
 async function directFeed(endpoint,name){const r=await timedFetch(endpoint+(endpoint.includes('?')?'&':'?')+'np='+Date.now());if(!r.ok)throw Error(r.status);return parseDirectRss(await r.text(),name)}
+async function refreshKanDirect(){
+    const endpoint='https://www.kan.org.il/umbraco/surface/WhatsHappeningSurface/GetNews';
+    const results=await Promise.allSettled([endpoint,endpoint+'/'].map(async u=>{
+        const response=await timedFetch(u,8000);if(!response.ok)throw Error(response.status);
+        const doc=new DOMParser().parseFromString(await response.text(),'text/html');
+        const out=[];let day=null;
+        const walker=doc.createTreeWalker(doc.body,NodeFilter.SHOW_ELEMENT|NodeFilter.SHOW_TEXT);
+        let node;
+        while(node=walker.nextNode()){
+            if(node.nodeType===Node.TEXT_NODE){
+                if(node.parentElement?.closest('a,script,style'))continue;
+                const m=node.textContent.match(/(?:^|\D)(\d{1,2})[./](\d{1,2})[./](\d{4})(?!\d)/);
+                if(m)day=[Number(m[3]),Number(m[2]),Number(m[1])];
+                continue
+            }
+            if(node.tagName!=='A'||!day)continue;
+            const text=node.textContent.trim(),m=text.match(/(?:^|\s)([01]?\d|2[0-3]):([0-5]\d)(?!\d)/);
+            if(!m)continue;
+            const title=text.replace(m[0],'').trim();if(title.length<10||title.startsWith('שידור ישיר'))continue;
+            let link;try{link=new URL(node.getAttribute('href')||'',u)}catch{continue}
+            if(link.hostname!=='www.kan.org.il'||!/\/liveid-|\/newsflash\/|\/content\/kan-news\//i.test(link.pathname)||link.pathname==='/newsflash/')continue;
+            const [y,month,d]=day;const local=Date.UTC(y,month-1,d,+m[1],+m[2])/1000;
+            // Compute the Jerusalem offset at the publication date, including DST.
+            const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Jerusalem',timeZoneName:'shortOffset'}).formatToParts(new Date(local*1000));
+            const z=parts.find(p=>p.type==='timeZoneName')?.value.match(/GMT([+-])(\d{1,2})(?::(\d{2}))?/);
+            if(!z)continue;
+            const offset=(+z[2]*60+ +(z[3]||0))*(z[1]==='-'?-1:1)*60;
+            const date=local-offset,age=Date.now()/1000-date;
+            if(age<0||age>604800)continue;
+            out.push({title,source:'כאן 11',feed:'כאן 11',url:link.href,date,summary:''})
+        }
+        return out
+    }));
+    const fresh=results.flatMap(r=>r.status==='fulfilled'?r.value:[]);
+    if(!fresh.length)return;
+    const k='news|כאן 11',previous=data[k]?.value?.[0]||[];
+    if(Math.max(...fresh.map(x=>x.date))<Math.max(0,...previous.map(x=>x.date||0)))return;
+    const combined=new Map();for(const x of [...previous,...fresh]){const key=x.url+'|'+x.title;const old=combined.get(key);if(!old||x.date>=old.date)combined.set(key,x)}
+    const rows=[...combined.values()].sort((a,b)=>b.date-a.date).slice(0,20);
+    data[k]={ok:true,updated:Date.now()/1000,count:rows.length,value:[rows,'Kan official direct fragment']};
+}
 async function refreshDirectNews(){
     const sources=[['ynet','https://www.ynet.co.il/Integration/StoryRss1854.xml'],['רוטר','https://rotter.net/rss/rotternews.xml']];
-    await Promise.allSettled(sources.map(async ([name,endpoint])=>{const rows=await directFeed(endpoint,name);const k='news|'+name;const previous=entries('news',[name]);if(rows.length&&Math.max(...rows.map(x=>x.date))>=Math.max(0,...previous.map(x=>x.date))){data[k]={ok:true,updated:Date.now()/1000,count:rows.length,value:[rows,'Direct browser RSS']}}}))
+    await Promise.allSettled([refreshKanDirect(),...sources.map(async ([name,endpoint])=>{const rows=await directFeed(endpoint,name);const k='news|'+name;const previous=entries('news',[name]);if(rows.length&&Math.max(...rows.map(x=>x.date))>=Math.max(0,...previous.map(x=>x.date))){data[k]={ok:true,updated:Date.now()/1000,count:rows.length,value:[rows,'Direct browser RSS']}}})])
 }
 async function omnyLatest(){
     const r=await timedFetch('https://api.omny.fm/programs/newsbulletin/playlists/podcast/clips?pageSize=20',8000);
