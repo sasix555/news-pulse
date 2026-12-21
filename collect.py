@@ -195,34 +195,47 @@ class KanDirectParser(HTMLParser):
         if tag=='a' and self.href is not None:
             self.rows.append((self.href,' '.join(' '.join(self.buf).split()),self.anchor_context))
             self.href=None;self.buf=[]
-def kan_direct(u):
-    endpoint='https://www.kan.org.il/umbraco/surface/WhatsHappeningSurface/GetNews'
-    req=Request(endpoint,headers={'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36','Accept':'text/html,application/xhtml+xml,*/*','Accept-Language':'he-IL,he;q=0.9','Referer':u})
-    with urlopen(req,timeout=15) as r:body=decode_page(r.read(5_000_000))
+def kan_fragment_rows(body,u,now=None):
+    # Preserve the explicitly published day. Never relabel cached yesterday
+    # headlines as today's just because their clock time fits.
+    now=now or datetime.now(ZoneInfo('Asia/Jerusalem'))
     p=KanDirectParser();p.feed(body)
-    now=datetime.now(ZoneInfo('Asia/Jerusalem'));out=[]
+    day_re=r'(?<!\d)(\d{1,2})[./](\d{1,2})[./](\d{4})(?!\d)'
+    time_re=r'(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)'
+    day=None;out=[]
     for href,text,context in p.rows:
-        m=re.search(r'(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)',text)
-        if not m:
-            m=re.search(r'(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)\s*$',context)
-            if not m:continue
-            h,minute=int(m.group(1)),int(m.group(2));title=text.strip(' ·|-')
-        else:
-            h,minute=int(m.group(1)),int(m.group(2));title=(text[:m.start()]+' '+text[m.end():]).strip(' ·|-')
-        if len(title)<10 or title.startswith('שידור ישיר'):continue
-        try:d=now.replace(hour=h,minute=minute,second=0,microsecond=0)
-        except ValueError:continue
-        dates=list(re.finditer(r'(?<!\d)(\d{1,2})[./](\d{1,2})[./](\d{4})(?!\d)',context))
-        if dates:
-            day,month,year=map(int,dates[-1].groups())
-            try:d=d.replace(day=day,month=month,year=year)
+        dm=list(re.finditer(day_re,context))
+        if dm:
+            try:
+                d,mo,y=map(int,dm[-1].groups())
+                day=datetime(y,mo,d,tzinfo=now.tzinfo)
             except ValueError:continue
-        elif d>now+timedelta(minutes=5):d-=timedelta(days=1)
+        if day is None:continue
+        m=re.search(time_re,text)
+        if m:
+            title=(text[:m.start()]+' '+text[m.end():]).strip(' ·|-')
+        else:
+            m=re.search(time_re+r'\s*$',context)
+            title=text.strip(' ·|-')
+        if not m or len(title)<10 or title.startswith('שידור ישיר'):continue
         link=urljoin(u,href)
-        if not same_site(link,u):continue
-        out.append(flash_item('כאן 11',title,link,d.timestamp()))
-    if not out:raise ValueError('Kan direct endpoint: no dated headline links')
-    return out,'Kan official WhatsHappening endpoint'
+        if not same_site(link,u) or not re.search(r'/liveid-|/newsflash/|/content/kan-news/',link,re.I) or link.rstrip('/')==u.rstrip('/'):continue
+        stamp=day.replace(hour=int(m[1]),minute=int(m[2])).timestamp()
+        if 0<=now.timestamp()-stamp<=604800:
+            out.append(flash_item('כאן 11',title,link,stamp))
+    return out
+
+def kan_direct(u):
+    endpoints=['https://www.kan.org.il/umbraco/surface/WhatsHappeningSurface/GetNews','https://www.kan.org.il/umbraco/surface/WhatsHappeningSurface/GetNews/']
+    out=[];errors=[]
+    for endpoint in endpoints:
+        try:
+            req=Request(endpoint,headers={'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36','Accept':'text/html,application/xhtml+xml,*/*','Accept-Language':'he-IL,he;q=0.9','Referer':u,'Cache-Control':'no-cache','Pragma':'no-cache'})
+            with urlopen(req,timeout=15) as r:body=decode_page(r.read(5_000_000))
+            out.extend(kan_fragment_rows(body,u))
+        except Exception as e:errors.append(str(e))
+    if not out:raise ValueError('Kan official fragments: no explicitly dated headlines; '+'; '.join(errors))
+    return out,'Kan official WhatsHappening fragments'
 def kan_structured_flashes(u):
     # The official page and its fragment can contain JSON, HTML, or dated live-blog records.
     out=[];now=time.time()
@@ -281,17 +294,18 @@ def kan_context_flashes(u):
     return out,'Kan official flash page context'
 
 def kan_flash(u):
-    errors=[]; now=time.time();fallback=[]
-    for fn in (kan_direct,kan_flash_legacy,kan_page_flashes,kan_structured_flashes,kan_context_flashes):
+    # Compare all independently dated official results; a recent but older
+    # response must not mask a fresher one.
+    errors=[];now=time.time();merged={}
+    for fn in (kan_direct,kan_flash_legacy,kan_structured_flashes):
         try:
             rows,method=fn(u)
-            valid=[x for x in rows if x.get('date') and 0<=now-x['date']<=604800]
-            recent=[x for x in valid if now-x['date']<=43200]
-            if recent:return valid,method
-            if valid:fallback.append((valid,method))
-            else:errors.append(method+': no items in 7 days')
+            for x in rows:
+                if not x.get('date') or not 0<=now-x['date']<=604800:continue
+                key=(x['url'].split('#')[0],x['title'])
+                if key not in merged or x['date']>merged[key]['date']:merged[key]=x
         except Exception as e:errors.append(str(e))
-    if fallback:return max(fallback,key=lambda z:max(x['date'] for x in z[0]))
+    if merged:return sorted(merged.values(),key=lambda x:x['date'],reverse=True),'Kan official dated flash sources, merged'
     raise ValueError('Kan: '+'; '.join(errors))
 def kan_page_flashes(u):
     # Parse dated flash links on the official page itself, not general news.
@@ -334,7 +348,8 @@ def kan_flash_legacy(u):
         if dm:
             try:d=d.replace(day=int(dm.group(1)),month=int(dm.group(2)),year=int(dm.group(3) or now.year))
             except ValueError:continue
-        elif 'אתמול' in text or d>now:d-=timedelta(days=1)
+        elif 'אתמול' in text:d-=timedelta(days=1)
+        elif 'היום' not in text:continue
         titles=re.findall(r'<h[1-6]\b[^>]*>(.*?)</h[1-6]>',block,re.I|re.S)
         if not titles:titles=re.findall(r'<(?:div|span|p)\b[^>]*class=["\'][^"\']*(?:headline|title)[^"\']*["\'][^>]*>(.*?)</(?:div|span|p)>',block,re.I|re.S)
         title=next((clean(t) for t in titles if len(clean(t))>10),'')
